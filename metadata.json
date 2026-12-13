@@ -1,0 +1,6 @@
+{
+  "name": "VYBE",
+  "description": "Music, without distractions. Native Android music player combining local audio, legal online catalog, Smart Lyrics auto-search, and download manager.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

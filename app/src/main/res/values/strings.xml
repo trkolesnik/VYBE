@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VYBE</string>
+    <string name="app_tagline">Music, without distractions</string>
+
+    <!-- Bottom Navigation -->
+    <string name="nav_home">Главная</string>
+    <string name="nav_library">Библиотека</string>
+    <string name="nav_online">Онлайн</string>
+    <string name="nav_search">Поиск</string>
+    <string name="nav_settings">Настройки</string>
+
+    <!-- Common Actions -->
+    <string name="action_play">Воспроизвести</string>
+    <string name="action_pause">Пауза</string>
+    <string name="action_next">Следующий</string>
+    <string name="action_previous">Предыдущий</string>
+    <string name="action_shuffle">Перемешать</string>
+    <string name="action_shuffle_all">Перемешать всё</string>
+    <string name="action_repeat">Повтор</string>
+    <string name="action_favorite">В избранное</string>
+    <string name="action_queue">Очередь</string>
+    <string name="action_equalizer">Эквалайзер</string>
+    <string name="action_sleep_timer">Таймер сна</string>
+    <string name="action_rescan">Сканировать</string>
+    <string name="action_create">Создать</string>
+    <string name="action_rename">Переименовать</string>
+    <string name="action_delete">Удалить</string>
+    <string name="action_cancel">Отмена</string>
+    <string name="action_save">Сохранить</string>
+    <string name="action_clear">Очистить</string>
+    <string name="action_back">Назад</string>
+
+    <!-- Home Sections -->
+    <string name="home_recently_played">Недавно прослушанное</string>
+    <string name="home_recently_added">Недавно добавленное</string>
+    <string name="home_most_played">Часто воспроизводимое</string>
+    <string name="home_favorites">Любимые треки</string>
+    <string name="home_playlists">Мои плейлисты</string>
+
+    <!-- Library Categories -->
+    <string name="cat_all_songs">Все песни</string>
+    <string name="cat_albums">Альбомы</string>
+    <string name="cat_artists">Исполнители</string>
+    <string name="cat_folders">Папки</string>
+    <string name="cat_genres">Жанры</string>
+    <string name="cat_favorites">Избранное</string>
+    <string name="cat_playlists">Плейлисты</string>
+
+    <!-- Favorites System Playlist -->
+    <string name="playlist_favorites_name">Любимые</string>
+
+    <!-- Notification -->
+    <string name="notification_channel_name">Воспроизведение VYBE</string>
+    <string name="notification_channel_description">Управление текущим треком в фоне</string>
+    <string name="download_channel_name">Загрузки VYBE</string>
+    <string name="download_channel_description">Уведомления о загрузке аудиофайлов</string>
+
+    <!-- Permissions -->
+    <string name="permission_audio_title">Доступ к локальной музыке</string>
+    <string name="permission_audio_rationale">VYBE воспроизводит музыку исключительно с вашего устройства. Разрешение нужно для чтения аудиофайлов, их метаданных и встроенных обложек.</string>
+    <string name="permission_audio_grant">Разрешить доступ</string>
+    <string name="permission_audio_settings">Открыть настройки</string>
+</resources>

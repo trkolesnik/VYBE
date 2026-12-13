@@ -1,11 +1,46 @@
-<div align="center">
+# VYBE 2.1 — Music, without distractions
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Нативный музыкальный плеер для Android (`com.vybe.music`, `versionCode 3`, `versionName 2.1.0`), объединяющий локальную аудиобиблиотеку, легальный онлайн-каталог, менеджер загрузок и автоматический поиск текстов песен (Smart Lyrics) на базе Kotlin, Jetpack Compose, Material 3, AndroidX Media3 (`ExoPlayer` + `MediaSessionService`), Room, DataStore, OkHttp и Coil.
 
-  <h1>Built with AI Studio</h2>
+## Что нового в VYBE 2.1
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+- **Онлайн-каталог (`Онлайн` + архитектура `MusicSourceProvider`):**
+  - **Deezer API** и **iTunes Search API** — поиск треков, альбомов и исполнителей, чарты и официальные 30-секундные превью (`isPreview = true`, скачивание отключено).
+  - **Internet Archive (`archive.org`)** — полные Creative Commons / Public Domain аудиозаписи с разрешённым стримингом и скачиванием MP3/OGG (`isDownloadable = true`).
+  - Раздел **«Популярное в онлайн-каталоге»** на Главной и вкладка **«Онлайн»** с фильтрами («Всё», «Песни», «Альбомы», «Исполнители») и экранами альбомов/исполнителей.
+- **Менеджер загрузок и экран «Загрузки»:**
+  - Кнопка скачивания отображается только для разрешённых треков (`isDownloadable = true`).
+  - Файлы сохраняются в `Music/VYBE` (через `MediaStore.Audio.Media` с `IS_PENDING` на Android 10+), проверяются на дубликаты и целостность, получают уведомление о завершении и автоматически индексируются в локальную библиотеку.
+- **Правила завершения очереди (`QueueEndPolicy`):**
+  - Локальные треки с устройства по умолчанию воспроизводятся по кругу (`REPEAT_ALL`).
+  - После завершения онлайн-трека автоматически подбирается и запускается следующий случайный трек.
+- **VYBE Smart Lyrics (LRCLIB):**
+  - Автоматический и ручной поиск синхронизированных (`.lrc`) и обычных текстов в [LRCLIB](https://lrclib.net) со строгим совпадением по **названию + исполнителю + длительности** и кэшированием в Room (`LyricsSource.ONLINE_LRCLIB`).
+  - Управляется переключателем **«Автопоиск текстов песен»** в Настройках и кнопкой «Найти текст (Smart Lyrics)» на экране текста песни.
+- **Объединённый поиск:**
+  - Переключатель области поиска **«Все источники» | «Локальная» | «Онлайн»** с дебаунсом, отменой устаревших запросов и корректной работой без интернета.
+- **Подбор обложек и realme Mini Capsule:**
+  - Каскад обложек: пользовательская обложка -> встроенные теги -> `MediaStore` -> файл в папке -> онлайн-обложка (через Coil) -> фирменная заглушка VYBE.
+  - Передача метаданных и обложек в `MediaSession` для экрана блокировки, шторки и системного realme Mini Capsule (на уровне поддерживаемого Android `MediaSession`, без стороннего закрытого SDK).
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## Сборка поверх VYBE 1.0 / 2.0 и тесты
 
-</div>
+1. Проверьте окружение:
+
+```bash
+bash check_environment.sh
+```
+
+2. Соберите подписанный APK и архив исходников:
+
+```bash
+bash build.sh
+```
+
+Результаты сборки: `./VYBE-2.1.apk`, `./output/VYBE-2.1.apk` и `./output/VYBE-2.1-source.tar.gz`. Сохраняется прежний `applicationId` (`com.vybe.music`), подпись `debugConfig` и миграции Room (`MIGRATION_1_2` -> `MIGRATION_2_3`), поэтому данные пользователей VYBE 1.0 и 2.0 сохраняются.
+
+3. Запуск модульных тестов:
+
+```bash
+./gradlew :app:testDebugUnitTest --no-daemon
+```
