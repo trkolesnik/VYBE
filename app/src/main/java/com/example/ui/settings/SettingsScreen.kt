@@ -58,15 +58,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
 import com.example.data.prefs.UserSettings
 import com.example.domain.model.AccentPreset
 import com.example.domain.model.EndOfQueueAction
 import com.example.domain.model.FolderGroup
+import com.example.domain.model.PlaybackProgressState
 import com.example.domain.model.RepeatModeOption
 import com.example.domain.model.ThemeMode
 import com.example.ui.theme.VybeMonoBody
 import com.example.util.Formatters
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -109,6 +113,9 @@ fun SettingsScreen(
     onOpenDiagnostics: () -> Unit = {},
     onSetPlaybackSpeed: (Float) -> Unit = {},
     onSetPreservePitch: (Boolean) -> Unit = {},
+    progressFlow: StateFlow<PlaybackProgressState> = remember(sleepTimerRemainingMs) {
+        MutableStateFlow(PlaybackProgressState(sleepTimerRemainingMs = sleepTimerRemainingMs))
+    },
     modifier: Modifier = Modifier,
 ) {
     var showExcludedFoldersDialog by remember { mutableStateOf(false) }
@@ -557,14 +564,8 @@ fun SettingsScreen(
         item { SettingsSectionTitle("Другие") }
         item {
             SettingsCard {
-                SettingsClickRow(
-                    title = "Таймер сна",
-                    subtitle = if (sleepTimerRemainingMs != null) {
-                        "Активен: ${Formatters.formatDuration(sleepTimerRemainingMs)}"
-                    } else {
-                        "Выключен"
-                    },
-                    icon = Icons.Rounded.Timer,
+                SleepTimerSettingsRow(
+                    progressFlow = progressFlow,
                     onClick = onOpenSleepTimer,
                 )
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -686,4 +687,23 @@ private fun SettingsClickRow(
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun SleepTimerSettingsRow(
+    progressFlow: StateFlow<PlaybackProgressState>,
+    onClick: () -> Unit,
+) {
+    val progress by progressFlow.collectAsStateWithLifecycle()
+    val remaining = progress.sleepTimerRemainingMs
+    SettingsClickRow(
+        title = "Таймер сна",
+        subtitle = if (remaining != null) {
+            "Активен: ${Formatters.formatDuration(remaining)}"
+        } else {
+            "Выключен"
+        },
+        icon = Icons.Rounded.Timer,
+        onClick = onClick,
+    )
 }

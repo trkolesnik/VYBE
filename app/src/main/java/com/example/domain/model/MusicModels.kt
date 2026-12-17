@@ -435,6 +435,12 @@ data class PlaybackUiState(
     val preservePitch: Boolean = true,
 )
 
+data class PlaybackProgressState(
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val sleepTimerRemainingMs: Long? = null,
+)
+
 enum class WaveMood(
     val key: String,
     val label: String,
@@ -523,4 +529,3 @@ data class WaveUiState(
     val blockedArtists: Set<String> = emptySet(),
     val likedFeedbackCount: Int = 0,
 )
-

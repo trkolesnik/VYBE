@@ -7,7 +7,6 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -71,10 +70,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -731,27 +733,44 @@ private fun MyWaveHeroCard(
         border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.35f)),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            Canvas(
+            val ringOrigin = remember { TransformOrigin(0.84f, 0.42f) }
+            Spacer(
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(18.dp)),
-            ) {
-                val center = Offset(size.width * 0.84f, size.height * 0.42f)
-                val maxR = size.maxDimension * 0.62f
-                val pulse = 0.06f * sin(pulsePhase)
-                for (i in 1..4) {
-                    val fraction = (i * 0.23f + pulse).coerceIn(0.08f, 1.0f)
-                    val radius = maxR * fraction
-                    drawCircle(
-                        color = (if (i % 2 == 0) secondaryColor else primaryColor).copy(
-                            alpha = (0.19f - i * 0.03f).coerceAtLeast(0.04f),
-                        ),
-                        radius = radius,
-                        center = center,
-                        style = Stroke(width = (2.2f + (4 - i) * 0.5f).dp.toPx()),
-                    )
-                }
-            }
+                    .clip(RoundedCornerShape(18.dp))
+                    .graphicsLayer {
+                        if (animationsEnabled) {
+                            val s = 1f + 0.045f * sin(pulsePhase)
+                            scaleX = s
+                            scaleY = s
+                            transformOrigin = ringOrigin
+                        }
+                    }
+                    .drawWithCache {
+                        val center = Offset(size.width * 0.84f, size.height * 0.42f)
+                        val maxR = size.maxDimension * 0.62f
+                        val rings = (1..4).map { i ->
+                            val color = (if (i % 2 == 0) secondaryColor else primaryColor).copy(
+                                alpha = (0.19f - i * 0.03f).coerceAtLeast(0.04f),
+                            )
+                            Triple(
+                                color,
+                                maxR * (i * 0.23f),
+                                Stroke(width = (2.2f + (4 - i) * 0.5f).dp.toPx()),
+                            )
+                        }
+                        onDrawBehind {
+                            rings.forEach { (color, radius, stroke) ->
+                                drawCircle(
+                                    color = color,
+                                    radius = radius,
+                                    center = center,
+                                    style = stroke,
+                                )
+                            }
+                        }
+                    },
+            )
 
             Column(
                 modifier = Modifier
@@ -953,6 +972,7 @@ private fun ContinueListeningCard(
                 contentDescription = track.title,
                 modifier = Modifier.size(56.dp),
                 cornerRadius = 10.dp,
+                targetSizePx = 144,
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -1064,6 +1084,7 @@ private fun HorizontalTrackTile(
                 contentDescription = track.title,
                 modifier = Modifier.size(132.dp),
                 cornerRadius = 12.dp,
+                targetSizePx = 240,
             )
             FormatPill(
                 text = when {
@@ -1119,6 +1140,7 @@ private fun AlbumHomeTile(
             contentDescription = album.title,
             modifier = Modifier.size(138.dp),
             cornerRadius = 12.dp,
+            targetSizePx = 240,
         )
         Spacer(modifier = Modifier.height(8.dp))
         Text(
@@ -1166,6 +1188,7 @@ private fun FavoriteArtistHomeTile(
                 contentDescription = artist.name,
                 modifier = Modifier.size(92.dp),
                 cornerRadius = 46.dp,
+                targetSizePx = 200,
             )
             if (artist.isFavorite) {
                 Surface(
@@ -1241,6 +1264,7 @@ private fun MoodCollectionTile(
                         .fillMaxWidth()
                         .height(104.dp),
                     cornerRadius = 10.dp,
+                    targetSizePx = 240,
                 )
                 FormatPill(
                     text = collection.badge,
@@ -1301,6 +1325,7 @@ private fun LocalMixTile(
                         .fillMaxWidth()
                         .height(108.dp),
                     cornerRadius = 10.dp,
+                    targetSizePx = 240,
                 )
                 FormatPill(
                     text = mix.badge,

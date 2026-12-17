@@ -253,4 +253,3 @@ interface WaveDao {
     @Query("DELETE FROM cached_recommendations WHERE category = :category")
     suspend fun clearCategory(category: String)
 }
-

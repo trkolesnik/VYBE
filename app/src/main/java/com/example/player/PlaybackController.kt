@@ -18,9 +18,11 @@ import com.example.data.repository.MusicRepository
 import com.example.data.repository.TrackPersistenceMapper
 import com.example.domain.model.OnlineErrorType
 import com.example.domain.model.PlaybackAvailability
+import com.example.domain.model.PlaybackProgressState
 import com.example.domain.model.PlaybackUiState
 import com.example.domain.model.RepeatModeOption
 import com.example.domain.model.Track
+import com.example.util.DeviceProfile
 import com.example.service.EXTRA_IS_ONLINE
 import com.example.service.EXTRA_SOURCE_ID
 import com.example.service.EXTRA_SOURCE_TRACK_ID
@@ -71,6 +73,11 @@ class PlaybackController(
 
     private val _uiState = MutableStateFlow(PlaybackUiState())
     val uiState: StateFlow<PlaybackUiState> = _uiState.asStateFlow()
+
+    private val _progressState = MutableStateFlow(PlaybackProgressState())
+    val progressState: StateFlow<PlaybackProgressState> = _progressState.asStateFlow()
+
+    private val pollIntervalMs: Long = if (DeviceProfile.isLowRam(context)) 400L else 300L
 
     private val trackLookup = ConcurrentHashMap<Long, Track>()
     private val onlineTrackLookup = ConcurrentHashMap<String, Track>()
@@ -332,6 +339,12 @@ class PlaybackController(
         val targetTrack = playableTracks[mappedStart]
         currentContextTitle = contextTitle
         expectedActiveTrackKey = compositeKey(targetTrack)
+        _progressState.update {
+            it.copy(
+                positionMs = 0L,
+                durationMs = targetTrack.durationMs,
+            )
+        }
         _uiState.update { state ->
             state.copy(
                 currentTrack = targetTrack,
@@ -506,7 +519,7 @@ class PlaybackController(
         val mc = controller ?: return
         val clamped = positionMs.coerceIn(0L, mc.duration.coerceAtLeast(0L))
         mc.seekTo(clamped)
-        _uiState.update { it.copy(positionMs = clamped) }
+        _progressState.update { it.copy(positionMs = clamped) }
     }
 
     fun setVolume(volume: Float) {
@@ -570,19 +583,22 @@ class PlaybackController(
     fun startSleepTimer(minutes: Int) {
         sleepTimerJob?.cancel()
         if (minutes <= 0) {
+            _progressState.update { it.copy(sleepTimerRemainingMs = null) }
             _uiState.update { it.copy(sleepTimerRemainingMs = null) }
             return
         }
         var remaining = minutes * 60_000L
+        _progressState.update { it.copy(sleepTimerRemainingMs = remaining) }
         _uiState.update { it.copy(sleepTimerRemainingMs = remaining) }
         sleepTimerJob = scope.launch {
             while (remaining > 0L && isActive) {
                 delay(1000L)
                 remaining -= 1000L
-                _uiState.update { it.copy(sleepTimerRemainingMs = remaining.coerceAtLeast(0L)) }
+                _progressState.update { it.copy(sleepTimerRemainingMs = remaining.coerceAtLeast(0L)) }
             }
             if (isActive) {
                 controller?.pause()
+                _progressState.update { it.copy(sleepTimerRemainingMs = null) }
                 _uiState.update { it.copy(sleepTimerRemainingMs = null) }
             }
         }
@@ -591,6 +607,7 @@ class PlaybackController(
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
+        _progressState.update { it.copy(sleepTimerRemainingMs = null) }
         _uiState.update { it.copy(sleepTimerRemainingMs = null) }
     }
 
@@ -603,13 +620,13 @@ class PlaybackController(
         positionPollJob = scope.launch {
             while (isActive) {
                 val mc = controller ?: break
-                _uiState.update { state ->
-                    state.copy(
-                        positionMs = mc.currentPosition.coerceAtLeast(0L),
-                        durationMs = mc.duration.coerceAtLeast(state.currentTrack?.durationMs ?: 0L),
-                    )
+                val pos = mc.currentPosition.coerceAtLeast(0L)
+                val dur = mc.duration.coerceAtLeast(_uiState.value.currentTrack?.durationMs ?: 0L)
+                val prev = _progressState.value
+                if (prev.positionMs != pos || prev.durationMs != dur) {
+                    _progressState.value = prev.copy(positionMs = pos, durationMs = dur)
                 }
-                delay(250L)
+                delay(pollIntervalMs)
             }
         }
     }
@@ -652,6 +669,9 @@ class PlaybackController(
             currentTrack?.album ?: "Очередь воспроизведения"
         }
 
+        val pos = mc.currentPosition.coerceAtLeast(0L)
+        _progressState.update { it.copy(positionMs = pos, durationMs = duration) }
+
         _uiState.update { state ->
             state.copy(
                 currentTrack = currentTrack,
@@ -659,7 +679,6 @@ class PlaybackController(
                 currentIndex = currentIdx,
                 contextTitle = resolvedContext,
                 isPlaying = mc.isPlaying,
-                positionMs = mc.currentPosition.coerceAtLeast(0L),
                 durationMs = duration,
                 shuffleEnabled = mc.shuffleModeEnabled,
                 repeatMode = repeatOption,

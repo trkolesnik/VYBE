@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -47,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +110,7 @@ fun TrackListItem(
                     contentDescription = track.title,
                     modifier = Modifier.size(48.dp),
                     cornerRadius = 8.dp,
+                    targetSizePx = 144,
                 )
                 if (isCurrentTrack) {
                     Box(
@@ -353,6 +357,8 @@ fun MiniPlayingBars(
         label = "bar3",
     )
 
+    val barShape = remember { RoundedCornerShape(1.5.dp) }
+    val bottomOrigin = remember { TransformOrigin(0.5f, 1f) }
     Row(
         modifier = modifier.height(16.dp),
         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
@@ -361,20 +367,32 @@ fun MiniPlayingBars(
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height((16 * bar1).dp)
-                .background(color, RoundedCornerShape(1.5.dp)),
+                .fillMaxHeight()
+                .graphicsLayer {
+                    scaleY = bar1
+                    transformOrigin = bottomOrigin
+                }
+                .background(color, barShape),
         )
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height((16 * bar2).dp)
-                .background(color, RoundedCornerShape(1.5.dp)),
+                .fillMaxHeight()
+                .graphicsLayer {
+                    scaleY = bar2
+                    transformOrigin = bottomOrigin
+                }
+                .background(color, barShape),
         )
         Box(
             modifier = Modifier
                 .width(3.dp)
-                .height((16 * bar3).dp)
-                .background(color, RoundedCornerShape(1.5.dp)),
+                .fillMaxHeight()
+                .graphicsLayer {
+                    scaleY = bar3
+                    transformOrigin = bottomOrigin
+                }
+                .background(color, barShape),
         )
     }
 }

@@ -205,4 +205,3 @@ data class CachedRecommendationEntity(
     val reason: String,
     val updatedAt: Long = System.currentTimeMillis(),
 )
-

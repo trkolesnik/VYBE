@@ -1,11 +1,12 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,9 +20,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -30,8 +31,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil.compose.SubcomposeAsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
+import coil.size.Precision
 import com.example.domain.model.Track
 import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.util.TrackArtworkRequest
@@ -50,6 +53,7 @@ fun TrackArtwork(
     onlineArtUrl: String? = null,
     title: String = "",
     artist: String = "",
+    targetSizePx: Int = 256,
 ) {
     val context = LocalContext.current
     val animationsEnabled = LocalAnimationsEnabled.current
@@ -66,7 +70,7 @@ fun TrackArtwork(
                 )
             } else {
                 Modifier
-            }
+            },
         )
 
     if (trackUri.isNullOrBlank() && customArtPath.isNullOrBlank() && onlineArtUrl.isNullOrBlank()) {
@@ -76,6 +80,7 @@ fun TrackArtwork(
         return
     }
 
+    val safeTargetPx = targetSizePx.coerceIn(96, 768)
     val request = remember(
         trackUri,
         albumArtUri,
@@ -86,6 +91,7 @@ fun TrackArtwork(
         title,
         artist,
         animationsEnabled,
+        safeTargetPx,
     ) {
         ImageRequest.Builder(context)
             .data(
@@ -100,22 +106,28 @@ fun TrackArtwork(
                     artist = artist,
                 ),
             )
-            .crossfade(if (animationsEnabled) 220 else 0)
+            .size(safeTargetPx, safeTargetPx)
+            .precision(Precision.INEXACT)
+            .crossfade(if (animationsEnabled) 180 else 0)
             .build()
     }
 
-    SubcomposeAsyncImage(
+    val painter = rememberAsyncImagePainter(
         model = request,
-        contentDescription = contentDescription,
         contentScale = ContentScale.Crop,
-        modifier = containerModifier,
-        loading = {
-            VybeArtworkPlaceholder(modifier = Modifier.fillMaxSize())
-        },
-        error = {
-            VybeArtworkPlaceholder(modifier = Modifier.fillMaxSize())
-        },
     )
+
+    Box(modifier = containerModifier) {
+        if (painter.state !is AsyncImagePainter.State.Success) {
+            VybeArtworkPlaceholder(modifier = Modifier.fillMaxSize())
+        }
+        Image(
+            painter = painter,
+            contentDescription = contentDescription,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
 }
 
 @Composable
@@ -152,43 +164,52 @@ fun VybeArtworkPlaceholder(
                 modifier = Modifier.fillMaxSize(0.42f),
             )
         } else {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val minDim = size.minDimension
-                val center = Offset(size.width / 2f, size.height / 2f)
+            Spacer(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val minDim = size.minDimension
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val w = minDim * 0.26f
+                        val h = minDim * 0.18f
+                        val path = Path().apply {
+                            moveTo(center.x - w * 0.72f, center.y - h * 0.35f)
+                            lineTo(center.x - w * 0.22f, center.y + h * 0.55f)
+                            lineTo(center.x + w * 0.06f, center.y - h * 0.52f)
+                            lineTo(center.x + w * 0.34f, center.y + h * 0.38f)
+                            lineTo(center.x + w * 0.72f, center.y - h * 0.35f)
+                        }
+                        val outerStroke = Stroke(width = (minDim * 0.02f).coerceAtLeast(1f))
+                        val innerStroke = Stroke(width = (minDim * 0.018f).coerceAtLeast(1f))
+                        val waveStroke = Stroke(
+                            width = (minDim * 0.045f).coerceIn(1.5f, 5f),
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        )
+                        val ringAccent = accent.copy(alpha = 0.22f)
+                        val waveAccent = accent.copy(alpha = 0.85f)
 
-                drawCircle(
-                    color = subtleRing,
-                    radius = minDim * 0.34f,
-                    center = center,
-                    style = Stroke(width = (minDim * 0.02f).coerceAtLeast(1f)),
-                )
-                drawCircle(
-                    color = accent.copy(alpha = 0.22f),
-                    radius = minDim * 0.22f,
-                    center = center,
-                    style = Stroke(width = (minDim * 0.018f).coerceAtLeast(1f)),
-                )
-
-                // Crisp VYBE geometric wave glyph
-                val w = minDim * 0.26f
-                val h = minDim * 0.18f
-                val path = Path().apply {
-                    moveTo(center.x - w * 0.72f, center.y - h * 0.35f)
-                    lineTo(center.x - w * 0.22f, center.y + h * 0.55f)
-                    lineTo(center.x + w * 0.06f, center.y - h * 0.52f)
-                    lineTo(center.x + w * 0.34f, center.y + h * 0.38f)
-                    lineTo(center.x + w * 0.72f, center.y - h * 0.35f)
-                }
-                drawPath(
-                    path = path,
-                    color = accent.copy(alpha = 0.85f),
-                    style = Stroke(
-                        width = (minDim * 0.045f).coerceIn(1.5f, 5f),
-                        cap = StrokeCap.Round,
-                        join = StrokeJoin.Round,
-                    ),
-                )
-            }
+                        onDrawBehind {
+                            drawCircle(
+                                color = subtleRing,
+                                radius = minDim * 0.34f,
+                                center = center,
+                                style = outerStroke,
+                            )
+                            drawCircle(
+                                color = ringAccent,
+                                radius = minDim * 0.22f,
+                                center = center,
+                                style = innerStroke,
+                            )
+                            drawPath(
+                                path = path,
+                                color = waveAccent,
+                                style = waveStroke,
+                            )
+                        }
+                    },
+            )
         }
     }
 }

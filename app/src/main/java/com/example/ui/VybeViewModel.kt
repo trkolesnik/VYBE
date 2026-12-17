@@ -36,6 +36,7 @@ import com.example.domain.model.OnlineErrorType
 import com.example.domain.model.OnlinePlaylistItem
 import com.example.domain.model.OnlineSearchResult
 import com.example.domain.model.OnlineSourceType
+import com.example.domain.model.PlaybackProgressState
 import com.example.domain.model.PlaybackUiState
 import com.example.domain.model.PlaylistWithTracks
 import com.example.domain.model.RepeatModeOption
@@ -49,11 +50,13 @@ import com.example.domain.model.WaveMood
 import com.example.domain.model.WaveUiState
 import com.example.data.repository.TrackPersistenceMapper
 import com.example.ui.artist.ArtistProfileUiState
+import com.example.util.DeviceProfile
 import com.example.util.VybeImageLoaderFactory
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -64,6 +67,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -101,6 +105,8 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = app.preferences
     val playback = app.playbackController
     val audioEffects = app.audioEffectManager
+    val isLowRamDevice: Boolean = DeviceProfile.isLowRam(application)
+    val isTvDevice: Boolean = DeviceProfile.isTelevision(application)
 
     private val _hasAudioPermission = MutableStateFlow(repository.hasAudioPermission())
     val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission
@@ -199,28 +205,32 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
                 ),
             )
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ArtistProfileUiState.Idle)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ArtistProfileUiState.Idle)
 
     val onlineCatalogResults: StateFlow<OnlineSearchResult> = combine(
         _rawOnlineCatalogResults,
         onlineRepository.favoriteIdsFlow,
     ) { res, favIds ->
         res.copy(tracks = res.tracks.map { t -> t.copy(isFavorite = t.id in favIds) })
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OnlineSearchResult())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OnlineSearchResult())
 
     val searchOnlineResults: StateFlow<OnlineSearchResult> = combine(
         _rawSearchOnlineResults,
         onlineRepository.favoriteIdsFlow,
     ) { res, favIds ->
         res.copy(tracks = res.tracks.map { t -> t.copy(isFavorite = t.id in favIds) })
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OnlineSearchResult())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OnlineSearchResult())
 
     val onlineDrillTracks: StateFlow<List<Track>> = combine(
         _rawOnlineDrillTracks,
         onlineRepository.favoriteIdsFlow,
     ) { tracks, favIds ->
         tracks.map { t -> t.copy(isFavorite = t.id in favIds) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _isLyricsSearching = MutableStateFlow(false)
     val isLyricsSearching: StateFlow<Boolean> = _isLyricsSearching.asStateFlow()
@@ -251,6 +261,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     )
     val activeDownloadCount: StateFlow<Int> = downloads
         .map { list -> list.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING } }
+        .flowOn(Dispatchers.Default)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -288,6 +299,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     val playbackState: StateFlow<PlaybackUiState> = playback.uiState
+    val progressState: StateFlow<PlaybackProgressState> = playback.progressState
     val audioEffectsState: StateFlow<AudioEffectsState> = audioEffects.state
 
     val activeLyrics: StateFlow<TrackLyrics?> = playbackState
@@ -308,11 +320,12 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
             .filter { it.targetType == CustomArtworkManager.TYPE_ALBUM }
             .associate { it.targetId to it.imagePath }
         buildCollections(tracks, albumCustomMap)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = LibraryCollections(),
-    )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = LibraryCollections(),
+        )
 
     val favoriteArtists: StateFlow<List<FavoriteArtistItem>> = combine(
         repository.allArtistStatsFlow,
@@ -365,11 +378,12 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
                     .thenByDescending { it.trackCount },
             )
             .take(16)
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
     val searchResults: StateFlow<SearchResults> = combine(
         _searchQuery,
@@ -399,11 +413,12 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
                 },
             )
         }
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = SearchResults(),
-    )
+    }.flowOn(Dispatchers.Default)
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = SearchResults(),
+        )
 
     init {
         viewModelScope.launch {
@@ -416,9 +431,15 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
             _isOnlineAvailable.value = onlineRepository.isOnlineAvailable
             onlineRepository.loadTrending()
             if (onlineRepository.isOnlineAvailable) {
+                if (isLowRamDevice) {
+                    delay(450L)
+                }
                 val seedQueries = listOf("top album", "synthwave", "new release")
                 _newOnlineAlbums.value = runCatching {
-                    onlineRepository.searchAlbumsForDiscovery(seedQueries, limit = 10)
+                    onlineRepository.searchAlbumsForDiscovery(
+                        queries = seedQueries,
+                        limit = if (isLowRamDevice) 6 else 10,
+                    )
                 }.getOrDefault(emptyList())
             }
         }

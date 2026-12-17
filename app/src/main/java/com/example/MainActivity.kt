@@ -87,6 +87,8 @@ import com.example.ui.playlist.PlaylistDetailScreen
 import com.example.ui.search.SearchScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.ui.theme.VybeTheme
+import com.example.ui.tv.TvAppRoot
+import com.example.util.DeviceProfile
 import kotlinx.serialization.Serializable
 
 @Serializable object HomeRoute
@@ -129,6 +131,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings by viewModel.settings.collectAsStateWithLifecycle()
+            val isTv = remember { DeviceProfile.isTelevision(this@MainActivity) }
             val windowSizeClass = calculateWindowSizeClass(this)
             val useNavRail = windowSizeClass.widthSizeClass != WindowWidthSizeClass.Compact
 
@@ -137,12 +140,20 @@ class MainActivity : ComponentActivity() {
                 accentPreset = settings.accentPreset,
                 animationsEnabled = settings.animationsEnabled,
             ) {
-                VybeAppRoot(
-                    viewModel = viewModel,
-                    useNavRail = useNavRail,
-                    openPlayerInitially = openPlayerSignal.value,
-                    onConsumeOpenPlayerSignal = { openPlayerSignal.value = false },
-                )
+                if (isTv) {
+                    TvAppRoot(
+                        viewModel = viewModel,
+                        openPlayerInitially = openPlayerSignal.value,
+                        onConsumeOpenPlayerSignal = { openPlayerSignal.value = false },
+                    )
+                } else {
+                    VybeAppRoot(
+                        viewModel = viewModel,
+                        useNavRail = useNavRail,
+                        openPlayerInitially = openPlayerSignal.value,
+                        onConsumeOpenPlayerSignal = { openPlayerSignal.value = false },
+                    )
+                }
             }
         }
     }
@@ -318,8 +329,9 @@ private fun VybeAppRoot(
     }
 
     if (showSleepTimerDialog) {
+        val progressState by viewModel.progressState.collectAsStateWithLifecycle()
         SleepTimerDialog(
-            remainingMs = playbackState.sleepTimerRemainingMs,
+            remainingMs = progressState.sleepTimerRemainingMs,
             onSelectMinutes = { mins -> viewModel.playback.startSleepTimer(mins) },
             onCancelTimer = { viewModel.playback.cancelSleepTimer() },
             onDismiss = { showSleepTimerDialog = false },
@@ -351,6 +363,7 @@ private fun VybeAppRoot(
                                 onSkipNext = { viewModel.playback.skipToNext() },
                                 onToggleFavorite = { viewModel.toggleFavorite(it) },
                                 onSkipPrevious = { viewModel.playback.skipToPrevious() },
+                                progressFlow = viewModel.progressState,
                             )
                         }
                         NavigationBar(
@@ -703,6 +716,7 @@ private fun VybeAppRoot(
                                     onOpenDiagnostics = { showDiagnosticsSheet = true },
                                     onSetPlaybackSpeed = { viewModel.setPlaybackSpeed(it) },
                                     onSetPreservePitch = { viewModel.setPreservePitch(it) },
+                                    progressFlow = viewModel.progressState,
                                 )
                             }
 
@@ -907,6 +921,7 @@ private fun VybeAppRoot(
                             onSkipNext = { viewModel.playback.skipToNext() },
                             onToggleFavorite = { viewModel.toggleFavorite(it) },
                             onSkipPrevious = { viewModel.playback.skipToPrevious() },
+                            progressFlow = viewModel.progressState,
                         )
                     }
                 }
@@ -988,6 +1003,7 @@ private fun VybeAppRoot(
                 onPreservePitchChange = { viewModel.setPreservePitch(it) },
                 isWaveContext = waveState.isWaveActive,
                 onWaveFeedback = { trk, fb -> viewModel.submitWaveFeedback(trk, fb) },
+                progressFlow = viewModel.progressState,
             )
         }
     }

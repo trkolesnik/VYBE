@@ -18,6 +18,8 @@ import coil.key.Keyer
 import coil.memory.MemoryCache
 import coil.request.Options
 import coil.size.pxOrElse
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import java.io.File
 
 data class TrackArtworkRequest(
@@ -71,8 +73,10 @@ class AudioArtworkFetcher(
     }
 
     override suspend fun fetch(): FetchResult? {
-        val targetWidth = options.size.width.pxOrElse { 512 }.coerceIn(96, 1024)
-        val targetHeight = options.size.height.pxOrElse { 512 }.coerceIn(96, 1024)
+        val isLowRam = DeviceProfile.isLowRam(context)
+        val hardCap = if (isLowRam) 384 else 768
+        val targetWidth = options.size.width.pxOrElse { 384 }.coerceIn(96, hardCap)
+        val targetHeight = options.size.height.pxOrElse { 384 }.coerceIn(96, hardCap)
         val maxDim = maxOf(targetWidth, targetHeight)
 
         // Priority 1: User-selected custom artwork override or locally persisted download cover
@@ -90,22 +94,39 @@ class AudioArtworkFetcher(
             data.trackUri.startsWith("https://", ignoreCase = true)
 
         if (!isRemoteTrack && data.trackUri.isNotBlank()) {
-            // Priority 2: Embedded artwork inside the local audio file (URI + FD + path)
-            extractEmbeddedArtwork(maxDim)?.let { embeddedBitmap ->
-                return DrawableResult(
-                    drawable = embeddedBitmap.toDrawable(context.resources),
-                    isSampled = true,
-                    dataSource = DataSource.DISK,
-                )
-            }
-
-            // Priority 3: System MediaStore thumbnail / album art stream
-            extractSystemMetadataArtwork(maxDim)?.let { systemBitmap ->
-                return DrawableResult(
-                    drawable = systemBitmap.toDrawable(context.resources),
-                    isSampled = true,
-                    dataSource = DataSource.DISK,
-                )
+            // For compact list/grid thumbnails (<= 256px), prefer OS-cached MediaStore thumbnails first
+            // to avoid opening up to 3 sequential MediaMetadataRetriever descriptors per visible row.
+            if (maxDim <= 256) {
+                extractSystemMetadataArtwork(maxDim)?.let { systemBitmap ->
+                    return DrawableResult(
+                        drawable = systemBitmap.toDrawable(context.resources),
+                        isSampled = true,
+                        dataSource = DataSource.DISK,
+                    )
+                }
+                extractEmbeddedArtwork(maxDim)?.let { embeddedBitmap ->
+                    return DrawableResult(
+                        drawable = embeddedBitmap.toDrawable(context.resources),
+                        isSampled = true,
+                        dataSource = DataSource.DISK,
+                    )
+                }
+            } else {
+                // Full player / large hero covers: prefer high-resolution embedded art first
+                extractEmbeddedArtwork(maxDim)?.let { embeddedBitmap ->
+                    return DrawableResult(
+                        drawable = embeddedBitmap.toDrawable(context.resources),
+                        isSampled = true,
+                        dataSource = DataSource.DISK,
+                    )
+                }
+                extractSystemMetadataArtwork(maxDim)?.let { systemBitmap ->
+                    return DrawableResult(
+                        drawable = systemBitmap.toDrawable(context.resources),
+                        isSampled = true,
+                        dataSource = DataSource.DISK,
+                    )
+                }
             }
 
             // Priority 4: Folder cover file next to the audio file (cover.jpg, folder.jpg, etc.)
@@ -147,9 +168,7 @@ class AudioArtworkFetcher(
         if (path.isNullOrBlank()) return null
         val file = File(path)
         if (!file.exists() || !file.isFile) return null
-        return runCatching {
-            decodeSampledBitmap(file.readBytes(), maxDimension)
-        }.getOrNull()
+        return decodeSampledFile(file, maxDimension)
     }
 
     private fun extractEmbeddedArtwork(maxDimension: Int): Bitmap? {
@@ -209,9 +228,17 @@ class AudioArtworkFetcher(
         val artUriString = data.albumArtUri ?: return null
         return try {
             val artUri = Uri.parse(artUriString)
-            context.contentResolver.openInputStream(artUri)?.use { stream ->
-                val bytes = stream.readBytes()
-                decodeSampledBitmap(bytes, maxDimension)
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(artUri)?.use { s ->
+                BitmapFactory.decodeStream(s, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimension)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            context.contentResolver.openInputStream(artUri)?.use { s ->
+                BitmapFactory.decodeStream(s, null, opts)
             }
         } catch (_: Exception) {
             null
@@ -227,7 +254,20 @@ class AudioArtworkFetcher(
             val match = parent.listFiles()?.firstOrNull { file ->
                 file.isFile && file.canRead() && file.name.lowercase() in FOLDER_COVER_NAMES
             } ?: return@runCatching null
-            decodeSampledBitmap(match.readBytes(), maxDimension)
+            decodeSampledFile(match, maxDimension)
+        }.getOrNull()
+    }
+
+    private fun decodeSampledFile(file: File, reqMaxDim: Int): Bitmap? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            val decodeOptions = BitmapFactory.Options().apply {
+                inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, reqMaxDim)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(file.absolutePath, decodeOptions)
         }.getOrNull()
     }
 
@@ -238,16 +278,19 @@ class AudioArtworkFetcher(
         val rawHeight = bounds.outHeight
         if (rawWidth <= 0 || rawHeight <= 0) return null
 
+        val decodeOptions = BitmapFactory.Options().apply {
+            this.inSampleSize = calculateInSampleSize(rawWidth, rawHeight, reqMaxDim)
+            this.inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+    }
+
+    private fun calculateInSampleSize(rawWidth: Int, rawHeight: Int, reqMaxDim: Int): Int {
         var inSampleSize = 1
         while (rawWidth / inSampleSize > reqMaxDim * 2 || rawHeight / inSampleSize > reqMaxDim * 2) {
             inSampleSize *= 2
         }
-
-        val decodeOptions = BitmapFactory.Options().apply {
-            this.inSampleSize = inSampleSize
-            this.inPreferredConfig = Bitmap.Config.RGB_565
-        }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOptions)
+        return inSampleSize
     }
 
     class Factory(
@@ -270,12 +313,17 @@ class AudioArtworkFetcher(
 }
 
 object VybeImageLoaderFactory {
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun create(
         context: Context,
         onlineArtLookup: (suspend (title: String, artist: String) -> String?)? = null,
     ): ImageLoader {
         val appContext = context.applicationContext
+        val isLowRam = DeviceProfile.isLowRam(appContext)
         val cacheDir = File(appContext.cacheDir, "vybe_artwork_cache")
+        val fetcherLimit = if (isLowRam) 2 else 4
+        val decoderLimit = if (isLowRam) 1 else 2
+
         return ImageLoader.Builder(appContext)
             .components {
                 add(TrackArtworkKeyer())
@@ -283,16 +331,20 @@ object VybeImageLoaderFactory {
             }
             .memoryCache {
                 MemoryCache.Builder(appContext)
-                    .maxSizePercent(0.18) // Optimized for 6 GB RAM realme C53
+                    .maxSizePercent(if (isLowRam) 0.10 else 0.16)
                     .build()
             }
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir)
-                    .maxSizeBytes(96L * 1024L * 1024L) // 96 MB bounded artwork cache
+                    .maxSizeBytes(if (isLowRam) 32L * 1024L * 1024L else 64L * 1024L * 1024L)
                     .build()
             }
-            .crossfade(true)
+            .bitmapConfig(if (isLowRam) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888)
+            .allowRgb565(true)
+            .fetcherDispatcher(Dispatchers.IO.limitedParallelism(fetcherLimit))
+            .decoderDispatcher(Dispatchers.IO.limitedParallelism(decoderLimit))
+            .crossfade(if (isLowRam) 160 else 220)
             .build()
     }
 

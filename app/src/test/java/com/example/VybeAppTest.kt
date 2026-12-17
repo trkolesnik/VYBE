@@ -47,7 +47,9 @@ import com.example.domain.model.WaveMood
 import com.example.player.PlaybackController
 import com.example.service.QueueEndDecision
 import com.example.service.QueueEndPolicy
+import android.content.res.Configuration
 import com.example.service.toMediaItem
+import com.example.util.DeviceProfile
 import com.example.util.EmbeddedLyricsExtractor
 import com.example.util.Formatters
 import com.example.util.LrcParser
@@ -1487,6 +1489,79 @@ class VybeAppTest {
         val offlineWaveEmpty = waveEngine.startOrRefreshWave(WaveMood.POPULAR, forceRefresh = true)
         assertTrue(offlineWaveEmpty.isEmpty())
         assertTrue(waveEngine.waveState.value.isOfflineMode)
+    }
+
+    @Test
+    fun `device profile detects low-ram phones and android tv accurately`() {
+        val phone2Gb = DeviceProfile.evaluateCapabilities(
+            isSystemLowRam = false,
+            totalRamBytes = 2_000_000_000L,
+            uiModeType = Configuration.UI_MODE_TYPE_NORMAL,
+            hasLeanbackFeature = false,
+            hasTouchscreen = true,
+        )
+        assertTrue(phone2Gb.isLowRamDevice)
+        assertFalse(phone2Gb.isTelevision)
+
+        val androidGo = DeviceProfile.evaluateCapabilities(
+            isSystemLowRam = true,
+            totalRamBytes = 3_000_000_000L,
+            uiModeType = Configuration.UI_MODE_TYPE_NORMAL,
+            hasLeanbackFeature = false,
+            hasTouchscreen = true,
+        )
+        assertTrue(androidGo.isLowRamDevice)
+        assertFalse(androidGo.isTelevision)
+
+        val realme6Gb = DeviceProfile.evaluateCapabilities(
+            isSystemLowRam = false,
+            totalRamBytes = 6_000_000_000L,
+            uiModeType = Configuration.UI_MODE_TYPE_NORMAL,
+            hasLeanbackFeature = false,
+            hasTouchscreen = true,
+        )
+        assertFalse(realme6Gb.isLowRamDevice)
+        assertFalse(realme6Gb.isTelevision)
+
+        val smartTvLowRam = DeviceProfile.evaluateCapabilities(
+            isSystemLowRam = false,
+            totalRamBytes = 1_500_000_000L,
+            uiModeType = Configuration.UI_MODE_TYPE_TELEVISION,
+            hasLeanbackFeature = true,
+            hasTouchscreen = false,
+        )
+        assertTrue(smartTvLowRam.isLowRamDevice)
+        assertTrue(smartTvLowRam.isTelevision)
+
+        val leanbackBox = DeviceProfile.evaluateCapabilities(
+            isSystemLowRam = false,
+            totalRamBytes = 2_048_000_000L,
+            uiModeType = Configuration.UI_MODE_TYPE_NORMAL,
+            hasLeanbackFeature = true,
+            hasTouchscreen = false,
+        )
+        assertTrue(leanbackBox.isTelevision)
+        assertTrue(leanbackBox.isLowRamDevice)
+    }
+
+    @Test
+    fun `playback progress state updates sleep timer independently without mutating uiState`() = runTest {
+        val controller = PlaybackController(
+            context = context,
+            repository = repository,
+            preferences = VybePreferences(context),
+        )
+        val initialUiState = controller.uiState.value
+        assertEquals(0L, controller.progressState.value.positionMs)
+        assertNull(controller.progressState.value.sleepTimerRemainingMs)
+
+        controller.startSleepTimer(5)
+        assertTrue((controller.progressState.value.sleepTimerRemainingMs ?: 0L) > 0L)
+        assertEquals(initialUiState.currentTrack, controller.uiState.value.currentTrack)
+        assertEquals(initialUiState.isPlaying, controller.uiState.value.isPlaying)
+
+        controller.cancelSleepTimer()
+        assertNull(controller.progressState.value.sleepTimerRemainingMs)
     }
 
     private suspend fun LyricsRepository.updateLyricsOffsetIfNeeded(

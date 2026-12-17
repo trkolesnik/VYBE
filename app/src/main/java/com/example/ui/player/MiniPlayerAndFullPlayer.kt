@@ -101,7 +101,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.LyricsSource
+import com.example.domain.model.PlaybackProgressState
 import com.example.domain.model.PlaybackUiState
 import com.example.domain.model.RepeatModeOption
 import com.example.domain.model.Track
@@ -114,6 +116,8 @@ import com.example.ui.lyrics.PlayerLyricsPanel
 import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.ui.theme.VybeMonoBody
 import com.example.util.Formatters
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -143,13 +147,11 @@ fun MiniPlayerBar(
     onToggleFavorite: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onSkipPrevious: () -> Unit = {},
+    progressFlow: StateFlow<PlaybackProgressState> = remember(playbackState.positionMs, playbackState.durationMs) {
+        MutableStateFlow(PlaybackProgressState(playbackState.positionMs, playbackState.durationMs))
+    },
 ) {
     val track = playbackState.currentTrack ?: return
-    val progress = if (playbackState.durationMs > 0L) {
-        (playbackState.positionMs.toFloat() / playbackState.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else {
-        0f
-    }
 
     Surface(
         modifier = modifier
@@ -160,13 +162,9 @@ fun MiniPlayerBar(
         tonalElevation = 2.dp,
     ) {
         Column {
-            LinearProgressIndicator(
-                progress = { progress },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.outlineVariant,
+            MiniPlayerProgressLine(
+                progressFlow = progressFlow,
+                fallbackDurationMs = playbackState.durationMs,
             )
             Row(
                 modifier = Modifier
@@ -186,6 +184,7 @@ fun MiniPlayerBar(
                     contentDescription = track.title,
                     modifier = Modifier.size(42.dp),
                     cornerRadius = 8.dp,
+                    targetSizePx = 144,
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -261,6 +260,28 @@ fun MiniPlayerBar(
     }
 }
 
+@Composable
+private fun MiniPlayerProgressLine(
+    progressFlow: StateFlow<PlaybackProgressState>,
+    fallbackDurationMs: Long,
+) {
+    val progressState by progressFlow.collectAsStateWithLifecycle()
+    val duration = progressState.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
+    val progress = if (duration > 0L) {
+        (progressState.positionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
+    LinearProgressIndicator(
+        progress = { progress },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(2.dp),
+        color = MaterialTheme.colorScheme.primary,
+        trackColor = MaterialTheme.colorScheme.outlineVariant,
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FullPlayerScreen(
@@ -299,6 +320,15 @@ fun FullPlayerScreen(
     onPreservePitchChange: (Boolean) -> Unit = {},
     isWaveContext: Boolean = false,
     onWaveFeedback: (Track, WaveFeedbackType) -> Unit = { _, _ -> },
+    progressFlow: StateFlow<PlaybackProgressState> = remember(playbackState.positionMs, playbackState.durationMs, playbackState.sleepTimerRemainingMs) {
+        MutableStateFlow(
+            PlaybackProgressState(
+                positionMs = playbackState.positionMs,
+                durationMs = playbackState.durationMs,
+                sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
+            ),
+        )
+    },
 ) {
     BackHandler(onBack = onCollapse)
 
@@ -311,11 +341,7 @@ fun FullPlayerScreen(
     var showVolumeControl by remember { mutableStateOf(false) }
     var showSpeedControl by remember { mutableStateOf(false) }
 
-    var isSeeking by remember { mutableStateOf(false) }
-    var dragPositionMs by remember { mutableFloatStateOf(0f) }
-
     val durationMs = playbackState.durationMs.coerceAtLeast(1L)
-    val displayPositionMs = if (isSeeking) dragPositionMs.toLong() else playbackState.positionMs
 
     val artworkScale by animateFloatAsState(
         targetValue = if (playbackState.isPlaying || !animationsEnabled) 1f else 0.94f,
@@ -332,14 +358,17 @@ fun FullPlayerScreen(
     }
 
     if (showLyricsEditor && track != null) {
+        val editorProgress by progressFlow.collectAsStateWithLifecycle()
+        val livePos = editorProgress.positionMs
+        val liveDur = editorProgress.durationMs.coerceAtLeast(durationMs)
         LyricsEditorDialog(
             track = track,
             initialLyrics = activeLyrics,
-            positionMs = playbackState.positionMs,
+            positionMs = livePos,
             isPlaying = playbackState.isPlaying,
             onTogglePlayPause = onTogglePlayPause,
             onSeekBy = { deltaMs ->
-                onSeekTo((playbackState.positionMs + deltaMs).coerceIn(0L, durationMs))
+                onSeekTo((livePos + deltaMs).coerceIn(0L, liveDur))
             },
             onImportFile = { uri, cb -> onImportLyricsFile(track, uri, cb) },
             onSave = { raw, offset, source -> onSaveLyrics(track, raw, offset, source) },
@@ -639,16 +668,18 @@ fun FullPlayerScreen(
                                             contentDescription = current?.title ?: "Обложка",
                                             modifier = Modifier.fillMaxSize(),
                                             cornerRadius = 18.dp,
+                                            targetSizePx = 512,
                                         )
                                     }
                                 }
                             }
 
                             NowPlayingCenterTab.LYRICS -> {
+                                val lyricsProgress by progressFlow.collectAsStateWithLifecycle()
                                 PlayerLyricsPanel(
                                     track = track,
                                     lyrics = activeLyrics,
-                                    positionMs = playbackState.positionMs,
+                                    positionMs = lyricsProgress.positionMs,
                                     onSeekTo = onSeekTo,
                                     onAdjustOffset = { newOffset ->
                                         if (track != null && activeLyrics != null) {
@@ -763,50 +794,12 @@ fun FullPlayerScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Seekbar + Timestamps
-                Slider(
-                    value = displayPositionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
-                    onValueChange = {
-                        isSeeking = true
-                        dragPositionMs = it
-                    },
-                    onValueChangeFinished = {
-                        onSeekTo(dragPositionMs.toLong())
-                        isSeeking = false
-                    },
-                    valueRange = 0f..durationMs.toFloat(),
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("full_player_seekbar"),
+                // Seekbar + Timestamps (isolated leaf collector so controls & artwork never recompose on progress ticks)
+                FullPlayerSeekSection(
+                    progressFlow = progressFlow,
+                    fallbackDurationMs = durationMs,
+                    onSeekTo = onSeekTo,
                 )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = Formatters.formatDuration(displayPositionMs),
-                        style = VybeMonoBody,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (playbackState.sleepTimerRemainingMs != null) {
-                        Text(
-                            text = "Сон: ${Formatters.formatDuration(playbackState.sleepTimerRemainingMs)}",
-                            style = VybeMonoBody,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Text(
-                        text = Formatters.formatDuration(playbackState.durationMs),
-                        style = VybeMonoBody,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -1144,6 +1137,64 @@ fun FullPlayerScreen(
 }
 
 @Composable
+private fun FullPlayerSeekSection(
+    progressFlow: StateFlow<PlaybackProgressState>,
+    fallbackDurationMs: Long,
+    onSeekTo: (Long) -> Unit,
+) {
+    val progressState by progressFlow.collectAsStateWithLifecycle()
+    var isSeeking by remember { mutableStateOf(false) }
+    var dragPositionMs by remember { mutableFloatStateOf(0f) }
+
+    val durationMs = (progressState.durationMs.takeIf { it > 0L } ?: fallbackDurationMs).coerceAtLeast(1L)
+    val displayPositionMs = if (isSeeking) dragPositionMs.toLong() else progressState.positionMs
+
+    Slider(
+        value = displayPositionMs.toFloat().coerceIn(0f, durationMs.toFloat()),
+        onValueChange = {
+            isSeeking = true
+            dragPositionMs = it
+        },
+        onValueChangeFinished = {
+            onSeekTo(dragPositionMs.toLong())
+            isSeeking = false
+        },
+        valueRange = 0f..durationMs.toFloat(),
+        colors = SliderDefaults.colors(
+            thumbColor = MaterialTheme.colorScheme.primary,
+            activeTrackColor = MaterialTheme.colorScheme.primary,
+            inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("full_player_seekbar"),
+    )
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = Formatters.formatDuration(displayPositionMs),
+            style = VybeMonoBody,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        progressState.sleepTimerRemainingMs?.let { sleepRemaining ->
+            Text(
+                text = "Сон: ${Formatters.formatDuration(sleepRemaining)}",
+                style = VybeMonoBody,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Text(
+            text = Formatters.formatDuration(durationMs),
+            style = VybeMonoBody,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun QueueBottomSheetContent(
     queue: List<Track>,
     currentIndex: Int,
@@ -1218,6 +1269,7 @@ private fun QueueBottomSheetContent(
                         contentDescription = item.title,
                         modifier = Modifier.size(42.dp),
                         cornerRadius = 6.dp,
+                        targetSizePx = 144,
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
