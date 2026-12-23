@@ -170,7 +170,11 @@ fun LibraryScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp),
             ) {
-                itemsIndexed(activeDrill.tracks, key = { _, t -> "drill_${t.id}" }) { idx, track ->
+                itemsIndexed(
+                    items = activeDrill.tracks,
+                    key = { _, t -> "drill_${t.id}" },
+                    contentType = { _, _ -> "track_row" },
+                ) { idx, track ->
                     TrackListItem(
                         track = track,
                         isCurrentTrack = track.id == currentTrackId,
@@ -243,26 +247,28 @@ fun LibraryScreen(
                             contentDescription = "Сортировка",
                         )
                     }
-                    DropdownMenu(
-                        expanded = sortMenuOpen,
-                        onDismissRequest = { sortMenuOpen = false },
-                    ) {
-                        SortOption.entries.forEach { option ->
-                            val selected = option == sortOption
-                            DropdownMenuItem(
-                                text = {
-                                    val arrow = if (selected) (if (sortAscending) " ↑" else " ↓") else ""
-                                    Text(
-                                        text = option.label + arrow,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    )
-                                },
-                                onClick = {
-                                    sortMenuOpen = false
-                                    val nextAsc = if (selected) !sortAscending else true
-                                    onChangeSort(option, nextAsc)
-                                },
-                            )
+                    if (sortMenuOpen) {
+                        DropdownMenu(
+                            expanded = true,
+                            onDismissRequest = { sortMenuOpen = false },
+                        ) {
+                            SortOption.entries.forEach { option ->
+                                val selected = option == sortOption
+                                DropdownMenuItem(
+                                    text = {
+                                        val arrow = if (selected) (if (sortAscending) " ↑" else " ↓") else ""
+                                        Text(
+                                            text = option.label + arrow,
+                                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    },
+                                    onClick = {
+                                        sortMenuOpen = false
+                                        val nextAsc = if (selected) !sortAscending else true
+                                        onChangeSort(option, nextAsc)
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -309,7 +315,11 @@ fun LibraryScreen(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(bottom = 24.dp),
                     ) {
-                        itemsIndexed(allTracks, key = { _, t -> "all_${t.id}" }) { idx, track ->
+                        itemsIndexed(
+                            items = allTracks,
+                            key = { _, t -> "all_${t.id}" },
+                            contentType = { _, _ -> "track_row" },
+                        ) { idx, track ->
                             TrackListItem(
                                 track = track,
                                 isCurrentTrack = track.id == currentTrackId,
@@ -341,7 +351,11 @@ fun LibraryScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(collections.albums, key = { "alb_${it.id}_${it.title}" }) { album ->
+                        items(
+                            items = collections.albums,
+                            key = { "alb_${it.id}_${it.title}" },
+                            contentType = { "album_card" },
+                        ) { album ->
                             Column(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
@@ -362,6 +376,7 @@ fun LibraryScreen(
                                         .fillMaxWidth()
                                         .height(156.dp),
                                     cornerRadius = 12.dp,
+                                    targetSizePx = 240,
                                 )
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
@@ -393,7 +408,11 @@ fun LibraryScreen(
                     )
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                        items(collections.artists, key = { "art_${it.name}" }) { artist ->
+                        items(
+                            items = collections.artists,
+                            key = { "art_${it.name}" },
+                            contentType = { "group_row" },
+                        ) { artist ->
                             GroupRowItem(
                                 title = artist.name,
                                 subtitle = "${artist.albumCount} альб. • ${Formatters.trackCountLabel(artist.tracks.size)}",
@@ -414,7 +433,11 @@ fun LibraryScreen(
                     )
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                        items(collections.folders, key = { "fld_${it.path}" }) { folder ->
+                        items(
+                            items = collections.folders,
+                            key = { "fld_${it.path}" },
+                            contentType = { "group_row" },
+                        ) { folder ->
                             GroupRowItem(
                                 title = folder.name,
                                 subtitle = "${Formatters.trackCountLabel(folder.tracks.size)} • ${folder.path}",
@@ -441,7 +464,11 @@ fun LibraryScreen(
                     )
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                        items(collections.genres, key = { "gen_${it.name}" }) { genre ->
+                        items(
+                            items = collections.genres,
+                            key = { "gen_${it.name}" },
+                            contentType = { "group_row" },
+                        ) { genre ->
                             GroupRowItem(
                                 title = genre.name,
                                 subtitle = Formatters.trackCountLabel(genre.tracks.size),
@@ -468,7 +495,11 @@ fun LibraryScreen(
                     )
                 } else {
                     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                        itemsIndexed(collections.favorites, key = { _, t -> "lib_fav_${t.id}" }) { idx, track ->
+                        itemsIndexed(
+                            items = collections.favorites,
+                            key = { _, t -> "lib_fav_${t.id}" },
+                            contentType = { _, _ -> "track_row" },
+                        ) { idx, track ->
                             TrackListItem(
                                 track = track,
                                 isCurrentTrack = track.id == currentTrackId,
@@ -572,6 +603,7 @@ private fun GroupRowItem(
                 contentDescription = title,
                 modifier = Modifier.size(48.dp),
                 cornerRadius = 8.dp,
+                targetSizePx = 144,
             )
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {

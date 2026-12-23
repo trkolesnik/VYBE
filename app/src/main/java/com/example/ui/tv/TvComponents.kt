@@ -73,11 +73,17 @@ data class TvNavItem(
     val icon: ImageVector,
 )
 
+private val TvCardDefaultShape = RoundedCornerShape(14.dp)
+private val TvPillShape = RoundedCornerShape(22.dp)
+private val TvTrackRowShape = RoundedCornerShape(12.dp)
+private val TvTrackThumbShape = RoundedCornerShape(8.dp)
+private val TvProgressShape = RoundedCornerShape(2.dp)
+
 @Composable
 fun TvFocusableCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(14.dp),
+    shape: Shape = TvCardDefaultShape,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
     focusedContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     focusedScale: Float = 1.035f,
@@ -85,7 +91,7 @@ fun TvFocusableCard(
 ) {
     val animationsEnabled = LocalAnimationsEnabled.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isFocused && animationsEnabled) focusedScale else 1f,
         animationSpec = spring(stiffness = 460f, dampingRatio = 0.8f),
         label = "tv_card_scale",
@@ -95,8 +101,9 @@ fun TvFocusableCard(
     Surface(
         modifier = modifier
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
             .clip(shape)
@@ -127,7 +134,7 @@ fun TvFocusablePill(
 ) {
     val animationsEnabled = LocalAnimationsEnabled.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isFocused && animationsEnabled) 1.05f else 1f,
         animationSpec = spring(stiffness = 480f, dampingRatio = 0.8f),
         label = "tv_pill_scale",
@@ -147,14 +154,15 @@ fun TvFocusablePill(
         modifier = modifier
             .height(44.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .onFocusChanged { isFocused = it.isFocused }
-            .clip(RoundedCornerShape(22.dp))
+            .clip(TvPillShape)
             .focusable()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(22.dp),
+        shape = TvPillShape,
         color = bg,
         contentColor = fg,
         border = if (isFocused) {
@@ -192,7 +200,7 @@ fun TvFocusableTrackRow(
 ) {
     val animationsEnabled = LocalAnimationsEnabled.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isFocused && animationsEnabled) 1.018f else 1f,
         animationSpec = spring(stiffness = 480f, dampingRatio = 0.85f),
         label = "tv_track_row_scale",
@@ -203,14 +211,15 @@ fun TvFocusableTrackRow(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .onFocusChanged { isFocused = it.isFocused || it.hasFocus }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(TvTrackRowShape)
             .focusable()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
+        shape = TvTrackRowShape,
         color = when {
             isFocused -> MaterialTheme.colorScheme.surfaceContainerHigh
             isCurrentTrack -> primary.copy(alpha = 0.12f)
@@ -247,7 +256,7 @@ fun TvFocusableTrackRow(
                     Box(
                         modifier = Modifier
                             .size(50.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(TvTrackThumbShape)
                             .background(Color.Black.copy(alpha = 0.52f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -281,8 +290,8 @@ fun TvFocusableTrackRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     FormatPill(text = track.format.ifBlank { "MP3" })
-                    Text(
-                        text = buildString {
+                    val subtitleText = remember(track.artist, track.durationMs, track.isOnline, track.sourceName) {
+                        buildString {
                             append(track.artist)
                             if (track.durationMs > 0L) {
                                 append(" • ")
@@ -292,7 +301,10 @@ fun TvFocusableTrackRow(
                                 append(" • ")
                                 append(track.sourceName)
                             }
-                        },
+                        }
+                    }
+                    Text(
+                        text = subtitleText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -390,10 +402,10 @@ fun TvNavigationSidebar(
                             .fillMaxWidth()
                             .height(48.dp)
                             .onFocusChanged { focused = it.isFocused }
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(TvTrackRowShape)
                             .focusable()
                             .clickable { onSelectDestination(item.destination) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = TvTrackRowShape,
                         color = when {
                             selected -> primary.copy(alpha = 0.18f)
                             focused -> MaterialTheme.colorScheme.surfaceContainerHigh
@@ -503,7 +515,7 @@ private fun TvSidebarMiniProgress(
         modifier = Modifier
             .fillMaxWidth()
             .height(3.dp)
-            .clip(RoundedCornerShape(2.dp)),
+            .clip(TvProgressShape),
         color = MaterialTheme.colorScheme.primary,
         trackColor = MaterialTheme.colorScheme.outlineVariant,
     )

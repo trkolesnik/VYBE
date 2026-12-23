@@ -188,7 +188,11 @@ fun OnlineScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
-                    itemsIndexed(drillTracks, key = { idx, t -> "od_${t.id}_$idx" }) { index, track ->
+                    itemsIndexed(
+                        items = drillTracks,
+                        key = { idx, t -> "od_${t.id}_$idx" },
+                        contentType = { _, _ -> "track_row" },
+                    ) { index, track ->
                         TrackListItem(
                             track = track,
                             isCurrentTrack = track.id == currentTrackId,
@@ -379,7 +383,11 @@ fun OnlineScreen(
                         )
                     }
 
-                    itemsIndexed(trendingTracks, key = { idx, t -> "tr_${t.id}_$idx" }) { index, track ->
+                    itemsIndexed(
+                        items = trendingTracks,
+                        key = { idx, t -> "tr_${t.id}_$idx" },
+                        contentType = { _, _ -> "track_row" },
+                    ) { index, track ->
                         TrackListItem(
                             track = track,
                             isCurrentTrack = track.id == currentTrackId,
@@ -514,7 +522,11 @@ fun OnlineScreen(
                                 subtitle = Formatters.trackCountLabel(searchResults.tracks.size),
                             )
                         }
-                        itemsIndexed(searchResults.tracks, key = { idx, t -> "os_${t.sourceId}_${t.id}_$idx" }) { index, track ->
+                        itemsIndexed(
+                            items = searchResults.tracks,
+                            key = { idx, t -> "os_${t.sourceId}_${t.id}_$idx" },
+                            contentType = { _, _ -> "track_row" },
+                        ) { index, track ->
                             TrackListItem(
                                 track = track,
                                 isCurrentTrack = track.id == currentTrackId,
@@ -559,6 +571,7 @@ fun OnlineAlbumTile(
                 contentDescription = album.title,
                 modifier = Modifier.size(134.dp),
                 cornerRadius = 12.dp,
+                targetSizePx = 220,
             )
             FormatPill(
                 text = album.sourceName,
@@ -607,6 +620,7 @@ fun OnlineArtistTile(
             contentDescription = artist.name,
             modifier = Modifier.size(88.dp),
             cornerRadius = 44.dp,
+            targetSizePx = 192,
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
@@ -648,6 +662,7 @@ fun OnlinePlaylistTile(
                 contentDescription = playlist.title,
                 modifier = Modifier.size(134.dp),
                 cornerRadius = 12.dp,
+                targetSizePx = 220,
             )
             FormatPill(
                 text = playlist.sourceName,

@@ -1564,6 +1564,25 @@ class VybeAppTest {
         assertNull(controller.progressState.value.sleepTimerRemainingMs)
     }
 
+    @Test
+    fun `vybe 5 artwork cache factory clears caches cleanly and diagnostics header reports 5_0`() {
+        val loader = com.example.util.VybeImageLoaderFactory.create(context)
+        assertNotNull(loader)
+
+        val thumbDir = File(context.cacheDir, "vybe_thumb_cache")
+        thumbDir.mkdirs()
+        File(thumbDir, "sample.jpg").writeBytes(ByteArray(1024) { 0x11 })
+        assertTrue(com.example.util.VybeImageLoaderFactory.getArtworkCacheSizeBytes(context) >= 1024L)
+
+        com.example.util.VybeImageLoaderFactory.clearLocalCaches(context)
+        assertEquals(0L, com.example.util.VybeImageLoaderFactory.getArtworkCacheSizeBytes(context))
+
+        OnlineDiagnosticsLogger.clear()
+        val report = OnlineDiagnosticsLogger.formatReport()
+        assertTrue(report.contains("VYBE 5.0"))
+        assertEquals("VYBE-Music-Player/5.0.0 (Android)", com.example.data.online.VybeNetworkClient.USER_AGENT)
+    }
+
     private suspend fun LyricsRepository.updateLyricsOffsetIfNeeded(
         repo: LyricsRepository,
         track: Track,

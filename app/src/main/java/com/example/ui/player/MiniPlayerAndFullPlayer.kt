@@ -94,9 +94,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -343,7 +343,7 @@ fun FullPlayerScreen(
 
     val durationMs = playbackState.durationMs.coerceAtLeast(1L)
 
-    val artworkScale by animateFloatAsState(
+    val artworkScaleState = animateFloatAsState(
         targetValue = if (playbackState.isPlaying || !animationsEnabled) 1f else 0.94f,
         animationSpec = spring(stiffness = 380f),
         label = "artwork_scale",
@@ -398,22 +398,27 @@ fun FullPlayerScreen(
         }
     }
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val bgColor = MaterialTheme.colorScheme.background
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val bgGradient = remember(primaryColor, bgColor, surfaceColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                primaryColor.copy(alpha = 0.16f),
+                bgColor,
+                surfaceColor,
+            ),
+        )
+    }
+
     Surface(
         modifier = modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background,
+        color = bgColor,
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                            MaterialTheme.colorScheme.background,
-                            MaterialTheme.colorScheme.surface,
-                        ),
-                    ),
-                )
+                .background(bgGradient)
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
@@ -483,100 +488,102 @@ fun FullPlayerScreen(
                                 contentDescription = "Дополнительные действия",
                             )
                         }
-                        DropdownMenu(
-                            expanded = showOverflowMenu,
-                            onDismissRequest = { showOverflowMenu = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Скорость (${formatSpeedLabel(playbackState.playbackSpeed)})") },
-                                leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    showSpeedControl = true
-                                    showVolumeControl = false
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Таймер сна") },
-                                leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onOpenSleepTimer()
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Эквалайзер") },
-                                leadingIcon = { Icon(Icons.Rounded.Equalizer, contentDescription = null) },
-                                onClick = {
-                                    showOverflowMenu = false
-                                    onOpenEqualizer()
-                                },
-                            )
-                            if (track != null) {
-                                if (track.isDownloadable) {
-                                    DropdownMenuItem(
-                                        text = { Text("Скачать трек") },
-                                        leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            onDownloadTrack(track)
-                                        },
-                                    )
-                                }
+                        if (showOverflowMenu) {
+                            DropdownMenu(
+                                expanded = true,
+                                onDismissRequest = { showOverflowMenu = false },
+                            ) {
                                 DropdownMenuItem(
-                                    text = { Text("Редактировать текст песни") },
-                                    leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                                    text = { Text("Скорость (${formatSpeedLabel(playbackState.playbackSpeed)})") },
+                                    leadingIcon = { Icon(Icons.Rounded.Speed, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
-                                        showLyricsEditor = true
+                                        showSpeedControl = true
+                                        showVolumeControl = false
                                     },
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("Добавить в плейлист") },
-                                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                                    text = { Text("Таймер сна") },
+                                    leadingIcon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
                                     onClick = {
                                         showOverflowMenu = false
-                                        onAddToPlaylist(track)
+                                        onOpenSleepTimer()
                                     },
                                 )
-                                if (!track.isOnline) {
-                                    DropdownMenuItem(
-                                        text = { Text("Сменить обложку трека") },
-                                        leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
-                                        onClick = {
-                                            showOverflowMenu = false
-                                            coverPicker.launch(
-                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                            )
-                                        },
-                                    )
-                                    if (!track.customArtPath.isNullOrBlank()) {
+                                DropdownMenuItem(
+                                    text = { Text("Эквалайзер") },
+                                    leadingIcon = { Icon(Icons.Rounded.Equalizer, contentDescription = null) },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        onOpenEqualizer()
+                                    },
+                                )
+                                if (track != null) {
+                                    if (track.isDownloadable) {
                                         DropdownMenuItem(
-                                            text = { Text("Сбросить свою обложку") },
-                                            leadingIcon = { Icon(Icons.Rounded.Restore, contentDescription = null) },
+                                            text = { Text("Скачать трек") },
+                                            leadingIcon = { Icon(Icons.Rounded.Download, contentDescription = null) },
                                             onClick = {
                                                 showOverflowMenu = false
-                                                onResetTrackCover(track.id)
+                                                onDownloadTrack(track)
                                             },
                                         )
                                     }
                                     DropdownMenuItem(
-                                        text = { Text("Открыть альбом") },
-                                        leadingIcon = { Icon(Icons.Rounded.Album, contentDescription = null) },
+                                        text = { Text("Редактировать текст песни") },
+                                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null) },
                                         onClick = {
                                             showOverflowMenu = false
-                                            onOpenAlbum(track.albumId)
+                                            showLyricsEditor = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Добавить в плейлист") },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onAddToPlaylist(track)
+                                        },
+                                    )
+                                    if (!track.isOnline) {
+                                        DropdownMenuItem(
+                                            text = { Text("Сменить обложку трека") },
+                                            leadingIcon = { Icon(Icons.Rounded.Image, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                coverPicker.launch(
+                                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                                )
+                                            },
+                                        )
+                                        if (!track.customArtPath.isNullOrBlank()) {
+                                            DropdownMenuItem(
+                                                text = { Text("Сбросить свою обложку") },
+                                                leadingIcon = { Icon(Icons.Rounded.Restore, contentDescription = null) },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    onResetTrackCover(track.id)
+                                                },
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text("Открыть альбом") },
+                                            leadingIcon = { Icon(Icons.Rounded.Album, contentDescription = null) },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                onOpenAlbum(track.albumId)
+                                            },
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("О файле") },
+                                        leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            onShowTrackDetails(track)
                                         },
                                     )
                                 }
-                                DropdownMenuItem(
-                                    text = { Text("О файле") },
-                                    leadingIcon = { Icon(Icons.Rounded.Info, contentDescription = null) },
-                                    onClick = {
-                                        showOverflowMenu = false
-                                        onShowTrackDetails(track)
-                                    },
-                                )
                             }
                         }
                     }
@@ -641,7 +648,11 @@ fun FullPlayerScreen(
                                         .fillMaxWidth()
                                         .widthIn(max = 340.dp)
                                         .aspectRatio(1f)
-                                        .scale(artworkScale),
+                                        .graphicsLayer {
+                                            val s = artworkScaleState.value
+                                            scaleX = s
+                                            scaleY = s
+                                        },
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     AnimatedContent(
@@ -1241,7 +1252,11 @@ private fun QueueBottomSheetContent(
                 .fillMaxWidth()
                 .height(420.dp),
         ) {
-            itemsIndexed(queue, key = { idx, t -> "q_${idx}_${t.id}" }) { index, item ->
+            itemsIndexed(
+                items = queue,
+                key = { idx, t -> "q_${idx}_${t.id}" },
+                contentType = { _, _ -> "queue_item" },
+            ) { index, item ->
                 val isActive = index == currentIndex
                 Row(
                     modifier = Modifier

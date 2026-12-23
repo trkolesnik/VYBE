@@ -60,7 +60,7 @@ object VybeNetworkClient {
             .build()
     }
 
-    const val USER_AGENT = "VYBE-Music-Player/3.0.0 (Android)"
+    const val USER_AGENT = "VYBE-Music-Player/5.0.0 (Android)"
     const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 15; RMX3760) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 

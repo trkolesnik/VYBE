@@ -236,23 +236,26 @@ fun HomeScreen(
         }
     }
 
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val headerBrush = remember(primaryColor) {
+        Brush.verticalGradient(
+            colors = listOf(
+                primaryColor.copy(alpha = 0.14f),
+                Color.Transparent,
+            ),
+        )
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 28.dp),
     ) {
         // Header & Greeting
-        item {
+        item(key = "home_header", contentType = "home_header") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    )
+                    .background(headerBrush)
                     .padding(horizontal = 16.dp, vertical = 18.dp),
             ) {
                 Row(
@@ -447,7 +450,7 @@ fun HomeScreen(
 
         // Недавно прослушанное (local + online)
         if (recentlyPlayed.isNotEmpty()) {
-            item {
+            item(key = "home_recent", contentType = "home_shelf") {
                 SectionHeader(
                     title = "Недавно прослушанное",
                     subtitle = Formatters.trackCountLabel(recentlyPlayed.size),
@@ -456,7 +459,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    itemsIndexed(recentlyPlayed.take(14), key = { idx, t -> "recent_${t.id}_$idx" }) { index, track ->
+                    itemsIndexed(
+                        items = recentlyPlayed.take(14),
+                        key = { idx, t -> "recent_${t.id}_$idx" },
+                        contentType = { _, _ -> "track_tile" },
+                    ) { index, track ->
                         HorizontalTrackTile(
                             track = track,
                             isCurrent = track.id == currentTrackId,
@@ -470,7 +477,7 @@ fun HomeScreen(
 
         // Персональные рекомендации
         if (personalRecommendations.isNotEmpty()) {
-            item {
+            item(key = "home_recs", contentType = "home_shelf") {
                 SectionHeader(
                     title = "Рекомендуем для вас",
                     subtitle = if (isOnlineAvailable) "На основе ваших вкусов" else "Подобрано из доступного офлайн",
@@ -479,7 +486,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    itemsIndexed(personalRecommendations.take(14), key = { idx, t -> "rec_${t.id}_$idx" }) { index, track ->
+                    itemsIndexed(
+                        items = personalRecommendations.take(14),
+                        key = { idx, t -> "rec_${t.id}_$idx" },
+                        contentType = { _, _ -> "track_tile" },
+                    ) { index, track ->
                         HorizontalTrackTile(
                             track = track,
                             isCurrent = track.id == currentTrackId,
@@ -493,7 +504,7 @@ fun HomeScreen(
 
         // Популярные композиции
         if (trendingOnlineTracks.isNotEmpty()) {
-            item {
+            item(key = "home_trending", contentType = "home_shelf") {
                 SectionHeader(
                     title = "Популярные композиции",
                     subtitle = "Полные треки из открытых источников",
@@ -504,7 +515,11 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    itemsIndexed(trendingOnlineTracks.take(14), key = { idx, t -> "home_tr_${t.id}_$idx" }) { index, track ->
+                    itemsIndexed(
+                        items = trendingOnlineTracks.take(14),
+                        key = { idx, t -> "home_tr_${t.id}_$idx" },
+                        contentType = { _, _ -> "track_tile" },
+                    ) { index, track ->
                         HorizontalTrackTile(
                             track = track,
                             isCurrent = track.id == currentTrackId,
@@ -649,8 +664,9 @@ fun HomeScreen(
                 )
             }
             itemsIndexed(
-                collections.mostPlayed.take(5),
+                items = collections.mostPlayed.take(5),
                 key = { _, t -> "most_${t.id}" },
+                contentType = { _, _ -> "track_row" },
             ) { index, track ->
                 TrackListItem(
                     track = track,
@@ -669,7 +685,7 @@ fun HomeScreen(
 
         // Любимые треки (локальные + онлайн)
         if (combinedFavorites.isNotEmpty()) {
-            item {
+            item(key = "home_fav_header", contentType = "section_header") {
                 SectionHeader(
                     title = "Любимые треки",
                     subtitle = Formatters.trackCountLabel(combinedFavorites.size),
@@ -678,8 +694,9 @@ fun HomeScreen(
                 )
             }
             itemsIndexed(
-                combinedFavorites.take(6),
+                items = combinedFavorites.take(6),
                 key = { _, t -> "fav_${t.id}" },
+                contentType = { _, _ -> "track_row" },
             ) { index, track ->
                 TrackListItem(
                     track = track,
@@ -709,18 +726,29 @@ private fun MyWaveHeroCard(
     val animationsEnabled = LocalAnimationsEnabled.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val secondaryColor = MaterialTheme.colorScheme.secondary
+    val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
 
-    val pulsePhase = if (animationsEnabled) {
+    val pulsePhaseState = if (animationsEnabled) {
         val transition = rememberInfiniteTransition(label = "vybe_wave_pulse")
-        val anim by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = (2f * Math.PI).toFloat(),
             animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
             label = "wave_phase",
         )
-        anim
     } else {
-        0f
+        null
+    }
+
+    val cardShape = remember { RoundedCornerShape(18.dp) }
+    val ringOrigin = remember { TransformOrigin(0.84f, 0.42f) }
+    val heroGradient = remember(surfaceContainer, primaryColor) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                surfaceContainer.copy(alpha = 0.92f),
+                primaryColor.copy(alpha = 0.14f),
+            ),
+        )
     }
 
     Surface(
@@ -728,19 +756,18 @@ private fun MyWaveHeroCard(
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .testTag("home_my_wave_card"),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = cardShape,
+        color = surfaceContainer,
         border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.35f)),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            val ringOrigin = remember { TransformOrigin(0.84f, 0.42f) }
             Spacer(
                 modifier = Modifier
                     .matchParentSize()
-                    .clip(RoundedCornerShape(18.dp))
+                    .clip(cardShape)
                     .graphicsLayer {
-                        if (animationsEnabled) {
-                            val s = 1f + 0.045f * sin(pulsePhase)
+                        if (pulsePhaseState != null) {
+                            val s = 1f + 0.045f * sin(pulsePhaseState.value)
                             scaleX = s
                             scaleY = s
                             transformOrigin = ringOrigin
@@ -775,14 +802,7 @@ private fun MyWaveHeroCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
-                                primaryColor.copy(alpha = 0.14f),
-                            ),
-                        ),
-                    )
+                    .background(heroGradient)
                     .padding(18.dp),
             ) {
                 Row(

@@ -151,10 +151,19 @@ fun TvPlayerScreen(
 
     val animationsEnabled = LocalAnimationsEnabled.current
     val primary = MaterialTheme.colorScheme.primary
+    val bgColor = MaterialTheme.colorScheme.background
+    val bgBrush = remember(primary, bgColor) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                primary.copy(alpha = 0.14f),
+                bgColor,
+            ),
+        )
+    }
     var rightTab by remember { mutableStateOf(TvPlayerRightTab.LYRICS) }
     var showLyricsEditor by remember { mutableStateOf(false) }
 
-    val artworkScale by animateFloatAsState(
+    val artworkScaleState = animateFloatAsState(
         targetValue = if (playbackState.isPlaying || !animationsEnabled) 1f else 0.94f,
         animationSpec = spring(stiffness = 380f),
         label = "tv_art_scale",
@@ -181,14 +190,7 @@ fun TvPlayerScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(
-                Brush.horizontalGradient(
-                    colors = listOf(
-                        primary.copy(alpha = 0.14f),
-                        MaterialTheme.colorScheme.background,
-                    ),
-                ),
-            )
+            .background(bgBrush)
             .padding(24.dp),
     ) {
         Row(
@@ -252,8 +254,9 @@ fun TvPlayerScreen(
                                 .fillMaxHeight()
                                 .aspectRatio(1f)
                                 .graphicsLayer {
-                                    scaleX = artworkScale
-                                    scaleY = artworkScale
+                                    val s = artworkScaleState.value
+                                    scaleX = s
+                                    scaleY = s
                                 },
                             cornerRadius = 18.dp,
                             targetSizePx = 384,
@@ -425,6 +428,7 @@ fun TvPlayerScreen(
                             itemsIndexed(
                                 items = playbackState.queue,
                                 key = { idx, item -> "tv_q_${idx}_${item.id}" },
+                                contentType = { _, _ -> "tv_queue_track" },
                             ) { index, item ->
                                 TvFocusableTrackRow(
                                     track = item,
@@ -579,7 +583,7 @@ private fun TvCircleActionButton(
 ) {
     val animationsEnabled = LocalAnimationsEnabled.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isFocused && animationsEnabled) 1.12f else 1f,
         animationSpec = spring(stiffness = 480f),
         label = "tv_btn_scale",
@@ -589,8 +593,9 @@ private fun TvCircleActionButton(
         modifier = Modifier
             .size(48.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .onFocusChanged { isFocused = it.isFocused }
             .clip(CircleShape)
@@ -618,7 +623,7 @@ private fun TvPrimaryPlayButton(
 ) {
     val animationsEnabled = LocalAnimationsEnabled.current
     var isFocused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isFocused && animationsEnabled) 1.1f else 1f,
         animationSpec = spring(stiffness = 460f),
         label = "tv_play_scale",
@@ -627,8 +632,9 @@ private fun TvPrimaryPlayButton(
         modifier = Modifier
             .size(62.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
             }
             .onFocusChanged { isFocused = it.isFocused }
             .clip(CircleShape)

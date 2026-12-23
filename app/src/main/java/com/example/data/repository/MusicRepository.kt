@@ -20,12 +20,15 @@ import com.example.domain.model.FavoriteArtistItem
 import com.example.domain.model.PlaylistWithTracks
 import com.example.domain.model.SortOption
 import com.example.domain.model.Track
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -61,10 +64,16 @@ class MusicRepository(
         ?: MutableStateFlow(emptyList())
 
     val trackStatsMapFlow: Flow<Map<Long, TrackStatEntity>> =
-        trackStatDao.observeAllStats().map { list -> list.associateBy { it.trackId } }
+        trackStatDao.observeAllStats()
+            .map { list -> list.associateBy { it.trackId } }
+            .flowOn(Dispatchers.Default)
+            .distinctUntilChanged()
 
     val completedDownloadsByUrlFlow: Flow<Map<String, DownloadEntity>> =
-        downloadsEntitiesFlow.map { TrackPersistenceMapper.indexCompletedDownloadsByUrl(it) }
+        downloadsEntitiesFlow
+            .map { TrackPersistenceMapper.indexCompletedDownloadsByUrl(it) }
+            .flowOn(Dispatchers.Default)
+            .distinctUntilChanged()
 
     val allTracksFlow: Flow<List<Track>> = combine(
         _rawTracks,
@@ -86,7 +95,7 @@ class MusicRepository(
             )
         }
         sortTracks(enriched, settings.sortOption, settings.sortAscending)
-    }
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     val savedTracksFlow: Flow<List<Track>> = combine(
         savedTrackEntitiesFlow,
@@ -106,7 +115,7 @@ class MusicRepository(
                 customArtPath = customArt,
             )
         }
-    }
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     val unifiedTrackMapFlow: Flow<Map<Long, Track>> = combine(
         allTracksFlow,
@@ -116,7 +125,7 @@ class MusicRepository(
         savedTracks.forEach { map[it.id] = it }
         localTracks.forEach { map[it.id] = it }
         map
-    }
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     val recentHistoryTracksFlow: Flow<List<Track>> = combine(
         unifiedTrackMapFlow,
@@ -126,7 +135,7 @@ class MusicRepository(
         history.mapNotNull { entry ->
             if (seen.add(entry.trackId)) trackMap[entry.trackId] else null
         }
-    }
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     val playlistsFlow: Flow<List<PlaylistWithTracks>> = combine(
         playlistDao.observePlaylists(),
@@ -153,20 +162,22 @@ class MusicRepository(
                 customArtPath = customCover,
             )
         }
-    }
+    }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     val favoriteArtistsFlow: Flow<List<FavoriteArtistItem>> =
         (favoriteArtistDao?.observeFavorites() ?: MutableStateFlow(emptyList())).map { entities ->
             entities.map { entity -> entity.toDomainItem() }
-        }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     val allArtistStatsFlow: Flow<List<FavoriteArtistItem>> =
         (favoriteArtistDao?.observeAll() ?: MutableStateFlow(emptyList())).map { entities ->
             entities.map { entity -> entity.toDomainItem() }
-        }
+        }.flowOn(Dispatchers.Default).distinctUntilChanged()
 
     val searchHistoryFlow: Flow<List<String>> = searchHistoryDao.observeSearchHistory()
-        .combine(MutableStateFlow(Unit)) { list, _ -> list.map { it.query } }
+        .map { list -> list.map { it.query } }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
 
     fun hasAudioPermission(): Boolean = scanner.hasAudioPermission()
 

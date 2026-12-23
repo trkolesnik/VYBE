@@ -168,7 +168,21 @@ class PlaybackController(
     private fun attachPlayerListener(mc: MediaController) {
         mc.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                syncFromPlayer()
+                if (events.containsAny(
+                        Player.EVENT_TIMELINE_CHANGED,
+                        Player.EVENT_MEDIA_ITEM_TRANSITION,
+                        Player.EVENT_IS_PLAYING_CHANGED,
+                        Player.EVENT_PLAYBACK_STATE_CHANGED,
+                        Player.EVENT_REPEAT_MODE_CHANGED,
+                        Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED,
+                        Player.EVENT_VOLUME_CHANGED,
+                        Player.EVENT_PLAYBACK_PARAMETERS_CHANGED,
+                        Player.EVENT_PLAYER_ERROR,
+                        Player.EVENT_MEDIA_METADATA_CHANGED,
+                    )
+                ) {
+                    syncFromPlayer()
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -670,22 +684,45 @@ class PlaybackController(
         }
 
         val pos = mc.currentPosition.coerceAtLeast(0L)
-        _progressState.update { it.copy(positionMs = pos, durationMs = duration) }
+        _progressState.update { prev ->
+            if (prev.positionMs == pos && prev.durationMs == duration) prev
+            else prev.copy(positionMs = pos, durationMs = duration)
+        }
+
+        val playingNow = mc.isPlaying
+        val shuffleNow = mc.shuffleModeEnabled
+        val volNow = mc.volume.coerceIn(0f, 1f)
+        val speedNow = mc.playbackParameters.speed.coerceIn(0.5f, 2.0f)
 
         _uiState.update { state ->
-            state.copy(
-                currentTrack = currentTrack,
-                queue = queue,
-                currentIndex = currentIdx,
-                contextTitle = resolvedContext,
-                isPlaying = mc.isPlaying,
-                durationMs = duration,
-                shuffleEnabled = mc.shuffleModeEnabled,
-                repeatMode = repeatOption,
-                isConnected = true,
-                volume = mc.volume.coerceIn(0f, 1f),
-                playbackSpeed = mc.playbackParameters.speed.coerceIn(0.5f, 2.0f),
-            )
+            if (state.isConnected &&
+                state.currentIndex == currentIdx &&
+                state.currentTrack == currentTrack &&
+                state.contextTitle == resolvedContext &&
+                state.isPlaying == playingNow &&
+                state.durationMs == duration &&
+                state.shuffleEnabled == shuffleNow &&
+                state.repeatMode == repeatOption &&
+                state.volume == volNow &&
+                state.playbackSpeed == speedNow &&
+                state.queue == queue
+            ) {
+                state
+            } else {
+                state.copy(
+                    currentTrack = currentTrack,
+                    queue = queue,
+                    currentIndex = currentIdx,
+                    contextTitle = resolvedContext,
+                    isPlaying = playingNow,
+                    durationMs = duration,
+                    shuffleEnabled = shuffleNow,
+                    repeatMode = repeatOption,
+                    isConnected = true,
+                    volume = volNow,
+                    playbackSpeed = speedNow,
+                )
+            }
         }
     }
 

@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.annotation.ExperimentalCoilApi
@@ -64,6 +65,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -71,7 +73,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
+@Immutable
 data class SearchResults(
     val tracks: List<Track> = emptyList(),
     val albums: List<AlbumGroup> = emptyList(),
@@ -79,6 +83,7 @@ data class SearchResults(
     val playlists: List<PlaylistWithTracks> = emptyList(),
 )
 
+@Immutable
 data class LibraryCollections(
     val albums: List<AlbumGroup> = emptyList(),
     val newAlbums: List<AlbumGroup> = emptyList(),
@@ -151,17 +156,23 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
 
     val waveState: StateFlow<WaveUiState> = myWaveEngine.waveState
 
-    val personalRecommendations: StateFlow<List<Track>> = myWaveEngine.personalRecommendationsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val personalRecommendations: StateFlow<List<Track>> = myWaveEngine.personalRecommendationsFlow
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val moodCollections: StateFlow<List<MoodCollection>> = myWaveEngine.moodCollectionsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val moodCollections: StateFlow<List<MoodCollection>> = myWaveEngine.moodCollectionsFlow
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
     private val _newOnlineAlbums = MutableStateFlow<List<OnlineAlbumItem>>(emptyList())
     val newOnlineAlbums: StateFlow<List<OnlineAlbumItem>> = _newOnlineAlbums.asStateFlow()
@@ -206,6 +217,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }.flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ArtistProfileUiState.Idle)
 
     val onlineCatalogResults: StateFlow<OnlineSearchResult> = combine(
@@ -214,6 +226,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     ) { res, favIds ->
         res.copy(tracks = res.tracks.map { t -> t.copy(isFavorite = t.id in favIds) })
     }.flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OnlineSearchResult())
 
     val searchOnlineResults: StateFlow<OnlineSearchResult> = combine(
@@ -222,6 +235,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     ) { res, favIds ->
         res.copy(tracks = res.tracks.map { t -> t.copy(isFavorite = t.id in favIds) })
     }.flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), OnlineSearchResult())
 
     val onlineDrillTracks: StateFlow<List<Track>> = combine(
@@ -230,6 +244,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     ) { tracks, favIds ->
         tracks.map { t -> t.copy(isFavorite = t.id in favIds) }
     }.flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _isLyricsSearching = MutableStateFlow(false)
@@ -246,57 +261,78 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     val isScanning: StateFlow<Boolean> = repository.isScanning
     val hasScannedOnce: StateFlow<Boolean> = repository.hasScannedOnce
 
-    val trendingOnlineTracks: StateFlow<List<Track>> = onlineRepository.trendingTracksFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val trendingOnlineTracks: StateFlow<List<Track>> = onlineRepository.trendingTracksFlow
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
     val isTrendingLoading: StateFlow<Boolean> = onlineRepository.isTrendingLoading
     val trendingError: StateFlow<String?> = onlineRepository.trendingError
 
-    val downloads: StateFlow<List<DownloadRecord>> = downloadManager.downloadsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val downloads: StateFlow<List<DownloadRecord>> = downloadManager.downloadsFlow
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
     val activeDownloadCount: StateFlow<Int> = downloads
         .map { list -> list.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING } }
         .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = 0,
         )
 
-    val settings: StateFlow<UserSettings> = repository.settingsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = UserSettings(),
-    )
+    val settings: StateFlow<UserSettings> = repository.settingsFlow
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = UserSettings(),
+        )
 
-    val allTracks: StateFlow<List<Track>> = repository.allTracksFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val allTracks: StateFlow<List<Track>> = repository.allTracksFlow
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val recentlyPlayed: StateFlow<List<Track>> = repository.recentHistoryTracksFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val recentlyPlayed: StateFlow<List<Track>> = repository.recentHistoryTracksFlow
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val playlists: StateFlow<List<PlaylistWithTracks>> = repository.playlistsFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val playlists: StateFlow<List<PlaylistWithTracks>> = repository.playlistsFlow
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
-    val searchHistory: StateFlow<List<String>> = repository.searchHistoryFlow.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = emptyList(),
-    )
+    val searchHistory: StateFlow<List<String>> = repository.searchHistoryFlow
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList(),
+        )
 
     val playbackState: StateFlow<PlaybackUiState> = playback.uiState
     val progressState: StateFlow<PlaybackProgressState> = playback.progressState
@@ -306,6 +342,8 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
         .map { it.currentTrack }
         .distinctUntilChangedBy { it?.let { t -> "${t.sourceId}:${t.id}" } }
         .flatMapLatest { track -> lyricsRepository.observeLyricsForTrack(track) }
+        .flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -321,6 +359,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
             .associate { it.targetId to it.imagePath }
         buildCollections(tracks, albumCustomMap)
     }.flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -379,6 +418,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
             )
             .take(16)
     }.flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -414,6 +454,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
     }.flowOn(Dispatchers.Default)
+        .distinctUntilChanged()
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5000),
@@ -958,6 +999,15 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     fun setCustomTrackCover(trackId: Long, imageUri: Uri, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val res = customArtworkManager.saveCustomCover(CustomArtworkManager.TYPE_TRACK, trackId, imageUri)
+            if (res.isSuccess) {
+                withContext(Dispatchers.IO) {
+                    app.imageLoader.memoryCache?.clear()
+                    VybeImageLoaderFactory.clearLocalCaches(app)
+                }
+                _artworkCacheSizeBytes.value = withContext(Dispatchers.IO) {
+                    VybeImageLoaderFactory.getArtworkCacheSizeBytes(app)
+                }
+            }
             onComplete(res.isSuccess)
         }
     }
@@ -965,6 +1015,15 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     fun setCustomAlbumCover(albumId: Long, imageUri: Uri, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val res = customArtworkManager.saveCustomCover(CustomArtworkManager.TYPE_ALBUM, albumId, imageUri)
+            if (res.isSuccess) {
+                withContext(Dispatchers.IO) {
+                    app.imageLoader.memoryCache?.clear()
+                    VybeImageLoaderFactory.clearLocalCaches(app)
+                }
+                _artworkCacheSizeBytes.value = withContext(Dispatchers.IO) {
+                    VybeImageLoaderFactory.getArtworkCacheSizeBytes(app)
+                }
+            }
             onComplete(res.isSuccess)
         }
     }
@@ -972,6 +1031,15 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     fun setCustomPlaylistCover(playlistId: Long, imageUri: Uri, onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
             val res = customArtworkManager.saveCustomCover(CustomArtworkManager.TYPE_PLAYLIST, playlistId, imageUri)
+            if (res.isSuccess) {
+                withContext(Dispatchers.IO) {
+                    app.imageLoader.memoryCache?.clear()
+                    VybeImageLoaderFactory.clearLocalCaches(app)
+                }
+                _artworkCacheSizeBytes.value = withContext(Dispatchers.IO) {
+                    VybeImageLoaderFactory.getArtworkCacheSizeBytes(app)
+                }
+            }
             onComplete(res.isSuccess)
         }
     }
@@ -979,6 +1047,13 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     fun removeCustomCover(type: String, targetId: Long) {
         viewModelScope.launch {
             customArtworkManager.removeCustomCover(type, targetId)
+            withContext(Dispatchers.IO) {
+                app.imageLoader.memoryCache?.clear()
+                VybeImageLoaderFactory.clearLocalCaches(app)
+            }
+            _artworkCacheSizeBytes.value = withContext(Dispatchers.IO) {
+                VybeImageLoaderFactory.getArtworkCacheSizeBytes(app)
+            }
         }
     }
 
@@ -1039,6 +1114,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
         val loader = app.imageLoader
         loader.memoryCache?.clear()
         loader.diskCache?.clear()
+        VybeImageLoaderFactory.clearLocalCaches(app)
         _artworkCacheSizeBytes.value = VybeImageLoaderFactory.getArtworkCacheSizeBytes(app)
     }
 

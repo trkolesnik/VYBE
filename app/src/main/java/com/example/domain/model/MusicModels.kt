@@ -1,7 +1,9 @@
 package com.example.domain.model
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
+@Immutable
 data class Track(
     val id: Long,
     val title: String,
@@ -110,6 +112,7 @@ enum class SearchScope(val label: String) {
     ONLINE("Онлайн"),
 }
 
+@Immutable
 data class OnlineAlbumItem(
     val id: String,
     val title: String,
@@ -123,6 +126,7 @@ data class OnlineAlbumItem(
     val entityType: OnlineEntityType = OnlineEntityType.ALBUM,
 )
 
+@Immutable
 data class OnlineArtistItem(
     val id: String,
     val name: String,
@@ -134,6 +138,7 @@ data class OnlineArtistItem(
     val entityType: OnlineEntityType = OnlineEntityType.ARTIST,
 )
 
+@Immutable
 data class OnlinePlaylistItem(
     val id: String,
     val title: String,
@@ -146,6 +151,7 @@ data class OnlinePlaylistItem(
     val entityType: OnlineEntityType = OnlineEntityType.PLAYLIST,
 )
 
+@Immutable
 data class OnlineSearchResult(
     val tracks: List<Track> = emptyList(),
     val albums: List<OnlineAlbumItem> = emptyList(),
@@ -171,6 +177,7 @@ enum class DownloadStatus(val key: String, val label: String) {
     }
 }
 
+@Immutable
 data class DownloadRecord(
     val id: Long,
     val trackKey: String,
@@ -193,6 +200,7 @@ data class DownloadRecord(
     val updatedAt: Long,
 )
 
+@Immutable
 data class AlbumGroup(
     val id: Long,
     val title: String,
@@ -203,6 +211,7 @@ data class AlbumGroup(
     val customArtPath: String? = null,
 )
 
+@Immutable
 data class ArtistGroup(
     val name: String,
     val albumCount: Int,
@@ -210,6 +219,7 @@ data class ArtistGroup(
     val tracks: List<Track>,
 )
 
+@Immutable
 data class FolderGroup(
     val name: String,
     val path: String,
@@ -217,12 +227,14 @@ data class FolderGroup(
     val tracks: List<Track>,
 )
 
+@Immutable
 data class GenreGroup(
     val name: String,
     val sampleTrack: Track,
     val tracks: List<Track>,
 )
 
+@Immutable
 data class LocalMix(
     val id: String,
     val title: String,
@@ -245,11 +257,13 @@ enum class LyricsSource(val key: String, val label: String) {
     }
 }
 
+@Immutable
 data class LyricLine(
     val timestampMs: Long,
     val text: String,
 )
 
+@Immutable
 data class TrackLyrics(
     val trackKey: String,
     val rawContent: String,
@@ -260,6 +274,7 @@ data class TrackLyrics(
     val updatedAt: Long = 0L,
 )
 
+@Immutable
 data class PlaylistInfo(
     val id: Long,
     val name: String,
@@ -270,6 +285,7 @@ data class PlaylistInfo(
     val createdAt: Long,
 )
 
+@Immutable
 data class PlaylistWithTracks(
     val id: Long,
     val name: String,
@@ -402,6 +418,7 @@ enum class EqualizerPreset(val index: Int, val title: String) {
     }
 }
 
+@Immutable
 data class AudioEffectsState(
     val enabled: Boolean = false,
     val equalizerSupported: Boolean = false,
@@ -417,6 +434,7 @@ data class AudioEffectsState(
     val virtualizerStrength: Int = 0, // 0..1000
 )
 
+@Immutable
 data class PlaybackUiState(
     val currentTrack: Track? = null,
     val queue: List<Track> = emptyList(),
@@ -435,6 +453,7 @@ data class PlaybackUiState(
     val preservePitch: Boolean = true,
 )
 
+@Immutable
 data class PlaybackProgressState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
@@ -474,6 +493,7 @@ enum class WaveFeedbackType(val key: String, val scoreDelta: Int, val label: Str
     }
 }
 
+@Immutable
 data class MoodCollection(
     val id: String,
     val title: String,
@@ -483,6 +503,7 @@ data class MoodCollection(
     val tracks: List<Track>,
 )
 
+@Immutable
 data class FavoriteArtistItem(
     val artistKey: String,
     val name: String,
@@ -498,6 +519,7 @@ data class FavoriteArtistItem(
     val sampleTrack: Track? = null,
 )
 
+@Immutable
 data class ArtistProfileData(
     val artistKey: String,
     val name: String,
@@ -519,6 +541,7 @@ data class ArtistProfileData(
     val similarLocalArtists: List<ArtistGroup> = emptyList(),
 )
 
+@Immutable
 data class WaveUiState(
     val selectedMood: WaveMood = WaveMood.POPULAR,
     val isLoading: Boolean = false,

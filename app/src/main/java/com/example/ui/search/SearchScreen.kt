@@ -332,6 +332,7 @@ fun SearchScreen(
                             contentDescription = artist.name,
                             modifier = Modifier.size(44.dp),
                             cornerRadius = 22.dp,
+                            targetSizePx = 144,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
@@ -371,6 +372,7 @@ fun SearchScreen(
                             contentDescription = album.title,
                             modifier = Modifier.size(44.dp),
                             cornerRadius = 8.dp,
+                            targetSizePx = 144,
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -399,7 +401,11 @@ fun SearchScreen(
                         subtitle = Formatters.trackCountLabel(results.tracks.size),
                     )
                 }
-                itemsIndexed(results.tracks, key = { _, t -> "sr_trk_${t.id}" }) { idx, track ->
+                itemsIndexed(
+                    items = results.tracks,
+                    key = { _, t -> "sr_trk_${t.id}" },
+                    contentType = { _, _ -> "track_row" },
+                ) { idx, track ->
                     TrackListItem(
                         track = track,
                         isCurrentTrack = track.id == currentTrackId,
@@ -556,7 +562,11 @@ fun SearchScreen(
                         subtitle = Formatters.trackCountLabel(onlineResults.tracks.size),
                     )
                 }
-                itemsIndexed(onlineResults.tracks, key = { idx, t -> "sr_otrk_${t.sourceId}_${t.id}_$idx" }) { idx, track ->
+                itemsIndexed(
+                    items = onlineResults.tracks,
+                    key = { idx, t -> "sr_otrk_${t.sourceId}_${t.id}_$idx" },
+                    contentType = { _, _ -> "track_row" },
+                ) { idx, track ->
                     TrackListItem(
                         track = track,
                         isCurrentTrack = track.id == currentTrackId,

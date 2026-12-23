@@ -1,5 +1,6 @@
 package com.example.data.online
 
+import androidx.compose.runtime.Immutable
 import com.example.domain.model.OnlineErrorType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -8,6 +9,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Immutable
 data class DiagnosticLogEntry(
     val timestampMs: Long = System.currentTimeMillis(),
     val providerName: String,
@@ -105,7 +107,7 @@ object OnlineDiagnosticsLogger {
         val snapshot = _entries.value
         val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
         val sb = StringBuilder()
-        sb.appendLine("=== VYBE 3.0 Online Search & Playback Diagnostics ===")
+        sb.appendLine("=== VYBE 5.0 Online Search & Playback Diagnostics ===")
         sb.appendLine("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
         sb.appendLine("Entries: ${snapshot.size}")
         sb.appendLine()

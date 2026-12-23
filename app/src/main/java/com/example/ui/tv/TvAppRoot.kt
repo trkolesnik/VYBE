@@ -96,6 +96,8 @@ import com.example.ui.online.OnlineDiagnosticsSheet
 import com.example.ui.playlist.PlaylistDetailScreen
 import com.example.ui.settings.SettingsScreen
 import com.example.util.Formatters
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private sealed interface TvDetailOverlay {
     data class Album(val album: AlbumGroup) : TvDetailOverlay
@@ -111,41 +113,6 @@ fun TvAppRoot(
     onConsumeOpenPlayerSignal: () -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val hasPermission by viewModel.hasAudioPermission.collectAsStateWithLifecycle()
-    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
-    val isOnlineAvailable by viewModel.isOnlineAvailable.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
-    val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
-    val personalRecommendations by viewModel.personalRecommendations.collectAsStateWithLifecycle()
-    val moodCollections by viewModel.moodCollections.collectAsStateWithLifecycle()
-    val waveState by viewModel.waveState.collectAsStateWithLifecycle()
-    val favoriteArtists by viewModel.favoriteArtists.collectAsStateWithLifecycle()
-    val newOnlineAlbums by viewModel.newOnlineAlbums.collectAsStateWithLifecycle()
-    val artistProfileState by viewModel.artistProfileState.collectAsStateWithLifecycle()
-    val collections by viewModel.libraryCollections.collectAsStateWithLifecycle()
-    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
-    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
-    val activeLyrics by viewModel.activeLyrics.collectAsStateWithLifecycle()
-    val isLyricsSearching by viewModel.isLyricsSearching.collectAsStateWithLifecycle()
-    val audioEffectsState by viewModel.audioEffectsState.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val searchScope by viewModel.searchScope.collectAsStateWithLifecycle()
-    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
-    val searchOnlineResults by viewModel.searchOnlineResults.collectAsStateWithLifecycle()
-    val isSearchOnlineLoading by viewModel.isSearchOnlineLoading.collectAsStateWithLifecycle()
-    val trendingOnlineTracks by viewModel.trendingOnlineTracks.collectAsStateWithLifecycle()
-    val isTrendingLoading by viewModel.isTrendingLoading.collectAsStateWithLifecycle()
-    val onlineCatalogQuery by viewModel.onlineCatalogQuery.collectAsStateWithLifecycle()
-    val onlineCatalogResults by viewModel.onlineCatalogResults.collectAsStateWithLifecycle()
-    val isOnlineCatalogSearching by viewModel.isOnlineCatalogSearching.collectAsStateWithLifecycle()
-    val onlineDrillTitle by viewModel.onlineDrillTitle.collectAsStateWithLifecycle()
-    val onlineDrillTracks by viewModel.onlineDrillTracks.collectAsStateWithLifecycle()
-    val isOnlineDrillLoading by viewModel.isOnlineDrillLoading.collectAsStateWithLifecycle()
-    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
-    val cacheSizeBytes by viewModel.artworkCacheSizeBytes.collectAsStateWithLifecycle()
-    val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
-    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
 
     var currentDest by rememberSaveable { mutableStateOf(TvDestination.HOME) }
     var detailOverlay by remember { mutableStateOf<TvDetailOverlay?>(null) }
@@ -169,28 +136,17 @@ fun TvAppRoot(
     }
 
     LaunchedEffect(openPlayerInitially) {
-        if (openPlayerInitially && playbackState.currentTrack != null) {
+        if (openPlayerInitially && viewModel.playbackState.value.currentTrack != null) {
             currentDest = TvDestination.PLAYER
             detailOverlay = null
             onConsumeOpenPlayerSignal()
         }
     }
 
-    LaunchedEffect(playbackState.errorMessage) {
-        val msg = playbackState.errorMessage
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.playback.clearError()
-        }
-    }
-
-    LaunchedEffect(statusMessage) {
-        val msg = statusMessage
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.clearStatusMessage()
-        }
-    }
+    TvSnackbarObserverHost(
+        viewModel = viewModel,
+        snackbarHostState = snackbarHostState,
+    )
 
     if (detailOverlay != null) {
         BackHandler { detailOverlay = null }
@@ -199,21 +155,15 @@ fun TvAppRoot(
     }
 
     if (showSleepTimerDialog) {
-        val progress by viewModel.progressState.collectAsStateWithLifecycle()
-        SleepTimerDialog(
-            remainingMs = progress.sleepTimerRemainingMs,
-            onSelectMinutes = { viewModel.playback.startSleepTimer(it) },
-            onCancelTimer = { viewModel.playback.cancelSleepTimer() },
+        TvSleepTimerDialogHost(
+            viewModel = viewModel,
             onDismiss = { showSleepTimerDialog = false },
         )
     }
 
     if (showDiagnosticsSheet) {
-        OnlineDiagnosticsSheet(
-            entries = diagnosticLogs,
-            reportText = viewModel.formatDiagnosticsReport(),
-            onCopyReport = { viewModel.notifyDiagnosticsCopied() },
-            onClear = { viewModel.clearDiagnostics() },
+        TvDiagnosticsHost(
+            viewModel = viewModel,
             onDismiss = { showDiagnosticsSheet = false },
         )
     }
@@ -265,17 +215,14 @@ fun TvAppRoot(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            TvNavigationSidebar(
+            TvSidebarHost(
+                viewModel = viewModel,
                 items = navItems,
                 selectedDestination = currentDest,
-                currentTrack = playbackState.currentTrack,
-                isPlaying = playbackState.isPlaying,
-                progressFlow = viewModel.progressState,
                 onSelectDestination = { dest ->
                     detailOverlay = null
                     currentDest = dest
                 },
-                onTogglePlayPause = { viewModel.playback.togglePlayPause() },
             )
 
             Box(
@@ -285,142 +232,43 @@ fun TvAppRoot(
                     .background(MaterialTheme.colorScheme.background),
             ) {
                 when (val overlay = detailOverlay) {
-                    is TvDetailOverlay.Album -> {
-                        AlbumDetailScreen(
-                            album = overlay.album,
-                            currentTrackId = playbackState.currentTrack?.id,
-                            isPlaying = playbackState.isPlaying,
-                            onBack = { detailOverlay = null },
-                            onOpenArtist = { artistName ->
-                                openArtistUnified(artistName, "local")
-                            },
-                            onPlayTracks = { list, idx, shuf, ctx ->
-                                viewModel.playTracks(list, idx, shuf, ctx)
-                            },
-                            onChangeAlbumCover = { id, uri -> viewModel.setCustomAlbumCover(id, uri) },
-                            onResetAlbumCover = { id -> viewModel.removeCustomCover(CustomArtworkManager.TYPE_ALBUM, id) },
-                            onToggleFavorite = { viewModel.toggleFavorite(it) },
-                            onPlayNext = { viewModel.playback.playNextInQueue(it) },
-                            onAddToQueue = { viewModel.playback.addToQueue(it) },
-                            onAddToPlaylist = {},
-                            onShowDetails = {},
-                        )
-                    }
+                    is TvDetailOverlay.Album -> TvAlbumDetailHost(
+                        viewModel = viewModel,
+                        album = overlay.album,
+                        onBack = { detailOverlay = null },
+                        onOpenArtist = { artistName -> openArtistUnified(artistName, "local") },
+                    )
 
-                    is TvDetailOverlay.Playlist -> {
-                        val pl = playlists.firstOrNull { it.id == overlay.playlistId }
-                        if (pl != null) {
-                            PlaylistDetailScreen(
-                                playlist = pl,
-                                allTracks = allTracks,
-                                currentTrackId = playbackState.currentTrack?.id,
-                                isPlaying = playbackState.isPlaying,
-                                onBack = { detailOverlay = null },
-                                onPlayAll = { shuf ->
-                                    if (pl.tracks.isNotEmpty()) {
-                                        val start = if (shuf) pl.tracks.indices.random() else 0
-                                        viewModel.playTracks(pl.tracks, start, shuf, "Плейлист • ${pl.name}")
-                                    }
-                                },
-                                onPlayTrackAt = { idx ->
-                                    viewModel.playTracks(pl.tracks, idx, false, "Плейлист • ${pl.name}")
-                                },
-                                onRenamePlaylist = { viewModel.renamePlaylist(pl.id, it) },
-                                onDeletePlaylist = {
-                                    viewModel.deletePlaylist(pl.id)
-                                    detailOverlay = null
-                                },
-                                onChangePlaylistCover = { viewModel.setCustomPlaylistCover(pl.id, it) },
-                                onResetPlaylistCover = { viewModel.removeCustomCover(CustomArtworkManager.TYPE_PLAYLIST, pl.id) },
-                                onAddTrackToPlaylist = { viewModel.addTrackToPlaylist(pl.id, it) },
-                                onRemoveTrackFromPlaylist = { viewModel.removeTrackFromPlaylist(pl.id, it) },
-                                onMoveTrack = { from, to -> viewModel.moveTrackInPlaylist(pl.id, from, to) },
-                                onToggleFavorite = { viewModel.toggleFavorite(it) },
-                                onPlayNext = { viewModel.playback.playNextInQueue(it) },
-                                onAddToQueue = { viewModel.playback.addToQueue(it) },
-                                onAddToOtherPlaylist = {},
-                                onShowDetails = {},
-                            )
-                        }
-                    }
+                    is TvDetailOverlay.Playlist -> TvPlaylistDetailHost(
+                        viewModel = viewModel,
+                        playlistId = overlay.playlistId,
+                        onBack = { detailOverlay = null },
+                    )
 
-                    TvDetailOverlay.ArtistProfile -> {
-                        ArtistProfileScreen(
-                            state = artistProfileState,
-                            downloads = downloads,
-                            currentTrackId = playbackState.currentTrack?.id,
-                            isPlaying = playbackState.isPlaying,
-                            onBack = { detailOverlay = null },
-                            onRetry = { viewModel.retryArtistProfile() },
-                            onToggleFollow = { viewModel.toggleFollowArtist(it) },
-                            onPlayTracks = { list, idx, shuf, ctx -> viewModel.playTracks(list, idx, shuf, ctx) },
-                            onOpenLocalAlbum = { detailOverlay = TvDetailOverlay.Album(it) },
-                            onOpenOnlineAlbum = { alb ->
-                                viewModel.openOnlineAlbum(alb)
-                                detailOverlay = null
-                                currentDest = TvDestination.ONLINE
-                            },
-                            onOpenOnlineArtist = { art ->
-                                openArtistUnified(art.name, art.sourceType.key, art.id, art.artworkUrl)
-                            },
-                            onOpenLocalArtist = { art ->
-                                openArtistUnified(art.name, "local", art = art.sampleTrack.customArtPath ?: art.sampleTrack.albumArtUri)
-                            },
-                            onToggleFavorite = { viewModel.toggleFavorite(it) },
-                            onPlayNext = { viewModel.playback.playNextInQueue(it) },
-                            onAddToQueue = { viewModel.playback.addToQueue(it) },
-                            onAddToPlaylist = {},
-                            onShowDetails = {},
-                            onDownloadTrack = { viewModel.downloadTrack(it) },
-                        )
-                    }
+                    TvDetailOverlay.ArtistProfile -> TvArtistProfileHost(
+                        viewModel = viewModel,
+                        onBack = { detailOverlay = null },
+                        onOpenLocalAlbum = { detailOverlay = TvDetailOverlay.Album(it) },
+                        onOpenOnlineAlbum = { alb ->
+                            viewModel.openOnlineAlbum(alb)
+                            detailOverlay = null
+                            currentDest = TvDestination.ONLINE
+                        },
+                        onOpenArtist = { name, srcId, artId, artUrl ->
+                            openArtistUnified(name, srcId, artId, artUrl)
+                        },
+                    )
 
-                    TvDetailOverlay.Equalizer -> {
-                        EqualizerScreen(
-                            state = audioEffectsState,
-                            hasActiveTrack = playbackState.currentTrack != null,
-                            onBack = { detailOverlay = null },
-                            onToggleEnabled = { viewModel.setEqEnabled(it) },
-                            onSelectPreset = { viewModel.applyEqPreset(it) },
-                            onBandLevelChange = { i, lvl -> viewModel.setEqBandLevel(i, lvl) },
-                            onBassBoostChange = { viewModel.setBassBoost(it) },
-                            onVirtualizerChange = { viewModel.setVirtualizer(it) },
-                        )
-                    }
+                    TvDetailOverlay.Equalizer -> TvEqualizerHost(
+                        viewModel = viewModel,
+                        onBack = { detailOverlay = null },
+                    )
 
                     null -> {
                         when (currentDest) {
-                            TvDestination.HOME -> TvHomeContent(
-                                hasPermission = hasPermission,
-                                isScanning = isScanning,
-                                isOnlineAvailable = isOnlineAvailable,
-                                allTracks = allTracks,
-                                recentlyPlayed = recentlyPlayed,
-                                personalRecommendations = personalRecommendations,
-                                trendingOnlineTracks = trendingOnlineTracks,
-                                moodCollections = moodCollections,
-                                newOnlineAlbums = newOnlineAlbums,
-                                playlists = playlists,
-                                waveMood = waveState.selectedMood,
-                                waveNote = waveState.statusNote,
-                                isWaveLoading = waveState.isLoading,
-                                isWavePlaying = waveState.isWaveActive && playbackState.isPlaying,
-                                currentTrackId = playbackState.currentTrack?.id,
+                            TvDestination.HOME -> TvHomeHost(
+                                viewModel = viewModel,
                                 onRequestPermission = { permissionLauncher.launch(permissionsToRequest) },
-                                onShuffleAll = { viewModel.shuffleAllLibrary() },
-                                onRescan = { viewModel.refreshLibrary() },
-                                onPlayWave = { viewModel.startMyWave(null) },
-                                onSelectWaveMood = { viewModel.selectWaveMood(it) },
-                                onPlayTracks = { list, idx, ctx ->
-                                    viewModel.playTracks(list, idx, false, ctx)
-                                },
-                                onPlayMoodCollection = { col ->
-                                    if (col.tracks.isNotEmpty()) {
-                                        viewModel.playTracks(col.tracks, 0, false, "Подборка • ${col.title}")
-                                    } else {
-                                        viewModel.startMyWave(col.mood)
-                                    }
-                                },
                                 onOpenOnlineAlbum = { alb ->
                                     viewModel.openOnlineAlbum(alb)
                                     currentDest = TvDestination.ONLINE
@@ -428,20 +276,9 @@ fun TvAppRoot(
                                 onOpenPlaylist = { id -> detailOverlay = TvDetailOverlay.Playlist(id) },
                             )
 
-                            TvDestination.LIBRARY -> TvLibraryContent(
-                                hasPermission = hasPermission,
-                                allTracks = allTracks,
-                                albums = collections.albums,
-                                artists = collections.artists,
-                                favorites = collections.favorites,
-                                playlists = playlists,
-                                currentTrackId = playbackState.currentTrack?.id,
-                                isPlaying = playbackState.isPlaying,
+                            TvDestination.LIBRARY -> TvLibraryHost(
+                                viewModel = viewModel,
                                 onRequestPermission = { permissionLauncher.launch(permissionsToRequest) },
-                                onPlayTracks = { list, idx, shuf ->
-                                    viewModel.playTracks(list, idx, shuf, "Библиотека")
-                                },
-                                onToggleFavorite = { viewModel.toggleFavorite(it) },
                                 onOpenAlbum = { detailOverlay = TvDetailOverlay.Album(it) },
                                 onOpenArtist = { art ->
                                     openArtistUnified(art.name, "local", art = art.sampleTrack.customArtPath ?: art.sampleTrack.albumArtUri)
@@ -449,102 +286,29 @@ fun TvAppRoot(
                                 onOpenPlaylist = { id -> detailOverlay = TvDetailOverlay.Playlist(id) },
                             )
 
-                            TvDestination.ONLINE -> TvOnlineContent(
-                                query = onlineCatalogQuery,
-                                trendingTracks = trendingOnlineTracks,
-                                isTrendingLoading = isTrendingLoading,
-                                searchResults = onlineCatalogResults,
-                                isSearching = isOnlineCatalogSearching,
-                                drillTitle = onlineDrillTitle,
-                                drillTracks = onlineDrillTracks,
-                                isDrillLoading = isOnlineDrillLoading,
-                                currentTrackId = playbackState.currentTrack?.id,
-                                isPlaying = playbackState.isPlaying,
-                                onQueryChange = { viewModel.updateOnlineCatalogQuery(it) },
-                                onRefresh = { viewModel.refreshOnlineTrending() },
-                                onCloseDrill = { viewModel.closeOnlineDrillDown() },
-                                onPlayTracks = { list, idx, ctx -> viewModel.playTracks(list, idx, false, ctx) },
-                                onToggleFavorite = { viewModel.toggleFavorite(it) },
+                            TvDestination.ONLINE -> TvOnlineHost(
+                                viewModel = viewModel,
                                 onOpenArtist = { art ->
                                     openArtistUnified(art.name, art.sourceType.key, art.id, art.artworkUrl)
                                 },
-                                onOpenAlbum = { viewModel.openOnlineAlbum(it) },
                             )
 
-                            TvDestination.SEARCH -> TvSearchContent(
-                                query = searchQuery,
-                                localTracks = searchResults.tracks,
-                                onlineTracks = searchOnlineResults.tracks,
-                                isOnlineSearching = isSearchOnlineLoading,
-                                currentTrackId = playbackState.currentTrack?.id,
-                                isPlaying = playbackState.isPlaying,
-                                onQueryChange = {
-                                    viewModel.updateSearchQuery(it)
-                                    viewModel.setSearchScope(SearchScope.ALL)
-                                },
-                                onCommitQuery = { viewModel.commitSearchQuery(it) },
-                                onPlayTracks = { list, idx, ctx -> viewModel.playTracks(list, idx, false, ctx) },
-                                onToggleFavorite = { viewModel.toggleFavorite(it) },
-                            )
+                            TvDestination.SEARCH -> TvSearchHost(viewModel = viewModel)
 
-                            TvDestination.PLAYER -> TvPlayerScreen(
-                                playbackState = playbackState,
-                                progressFlow = viewModel.progressState,
-                                activeLyrics = activeLyrics,
-                                isLyricsSearching = isLyricsSearching,
-                                onTogglePlayPause = { viewModel.playback.togglePlayPause() },
-                                onSkipPrevious = { viewModel.playback.skipToPrevious() },
-                                onSkipNext = { viewModel.playback.skipToNext() },
-                                onSeekTo = { viewModel.playback.seekTo(it) },
-                                onToggleShuffle = { viewModel.playback.toggleShuffle() },
-                                onCycleRepeat = { viewModel.playback.cycleRepeatMode() },
-                                onToggleFavorite = { viewModel.toggleFavorite(it) },
-                                onOpenArtist = { trk ->
-                                    val src = if (trk.isOnline) trk.sourceId.ifBlank { "hitmos" } else "local"
-                                    val primaryArtist = TrackPersistenceMapper.primaryArtistName(trk.artist)
-                                    openArtistUnified(primaryArtist, src, art = trk.onlineArtUrl ?: trk.albumArtUri)
+                            TvDestination.PLAYER -> TvPlayerHost(
+                                viewModel = viewModel,
+                                onOpenArtist = { name, src, artUrl ->
+                                    openArtistUnified(name, src, art = artUrl)
                                 },
                                 onOpenEqualizer = { detailOverlay = TvDetailOverlay.Equalizer },
                                 onOpenSleepTimer = { showSleepTimerDialog = true },
-                                onPlaybackSpeedChange = { viewModel.setPlaybackSpeed(it) },
-                                onSearchOnlineLyrics = { viewModel.searchLyricsOnlineNow(it) },
-                                onSaveLyrics = { t, r, o, s -> viewModel.saveLyrics(t, r, o, s) },
-                                onUpdateLyricsOffset = { t, l, o -> viewModel.updateLyricsOffset(t, l, o) },
-                                onImportLyricsFile = { t, u, cb -> viewModel.importLyricsFromUri(t, u, cb) },
-                                onDeleteLyrics = { viewModel.deleteLyrics(it) },
-                                onJumpToQueueIndex = { viewModel.playback.jumpToQueueIndex(it) },
                             )
 
-                            TvDestination.SETTINGS -> SettingsScreen(
-                                settings = settings,
-                                folders = collections.folders,
-                                sleepTimerRemainingMs = playbackState.sleepTimerRemainingMs,
-                                artworkCacheSizeBytes = cacheSizeBytes,
-                                onSetThemeMode = { viewModel.setThemeMode(it) },
-                                onSetAccentPreset = { viewModel.setAccentPreset(it) },
-                                onSetAnimationsEnabled = { viewModel.setAnimationsEnabled(it) },
-                                onSetEndOfQueueAction = { viewModel.setEndOfQueueAction(it) },
-                                onSetShuffleDefault = { viewModel.setDefaultShuffle(it) },
-                                onSetRepeatMode = { viewModel.setDefaultRepeatMode(it) },
-                                onSetAutoPlayNext = { viewModel.setAutoPlayNext(it) },
-                                onSetAutoSearchLyrics = { viewModel.setAutoSearchLyrics(it) },
+                            TvDestination.SETTINGS -> TvSettingsHost(
+                                viewModel = viewModel,
                                 onOpenEqualizer = { detailOverlay = TvDetailOverlay.Equalizer },
-                                onSetHideShortTracks = { viewModel.setHideShortTracks(it) },
-                                onSetMinDurationSec = { viewModel.setMinDurationSec(it) },
-                                onExcludeFolder = { viewModel.excludeFolder(it) },
-                                onRemoveExcludedFolder = { viewModel.removeExcludedFolder(it) },
-                                onAddSafFolder = { viewModel.addSafFolder(it) },
-                                onRemoveSafFolder = { viewModel.removeSafFolder(it) },
-                                onRescanLibrary = { viewModel.refreshLibrary() },
                                 onOpenSleepTimer = { showSleepTimerDialog = true },
-                                onClearArtworkCache = { viewModel.clearArtworkCache() },
-                                onClearPlaybackHistory = { viewModel.clearPlaybackHistory() },
-                                diagnosticEntryCount = diagnosticLogs.size,
                                 onOpenDiagnostics = { showDiagnosticsSheet = true },
-                                onSetPlaybackSpeed = { viewModel.setPlaybackSpeed(it) },
-                                onSetPreservePitch = { viewModel.setPreservePitch(it) },
-                                progressFlow = viewModel.progressState,
-                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
                             )
                         }
                     }
@@ -552,6 +316,475 @@ fun TvAppRoot(
             }
         }
     }
+}
+
+@Composable
+private fun TvSnackbarObserverHost(
+    viewModel: VybeViewModel,
+    snackbarHostState: SnackbarHostState,
+) {
+    val playbackError by remember(viewModel) {
+        viewModel.playbackState.map { it.errorMessage }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+
+    LaunchedEffect(playbackError) {
+        val msg = playbackError
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.playback.clearError()
+        }
+    }
+
+    LaunchedEffect(statusMessage) {
+        val msg = statusMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearStatusMessage()
+        }
+    }
+}
+
+@Composable
+private fun TvSleepTimerDialogHost(
+    viewModel: VybeViewModel,
+    onDismiss: () -> Unit,
+) {
+    val remainingMs by remember(viewModel) {
+        viewModel.progressState.map { it.sleepTimerRemainingMs }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    SleepTimerDialog(
+        remainingMs = remainingMs,
+        onSelectMinutes = { viewModel.playback.startSleepTimer(it) },
+        onCancelTimer = { viewModel.playback.cancelSleepTimer() },
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun TvDiagnosticsHost(
+    viewModel: VybeViewModel,
+    onDismiss: () -> Unit,
+) {
+    val diagnosticLogs by viewModel.diagnosticLogs.collectAsStateWithLifecycle()
+    OnlineDiagnosticsSheet(
+        entries = diagnosticLogs,
+        reportText = viewModel.formatDiagnosticsReport(),
+        onCopyReport = { viewModel.notifyDiagnosticsCopied() },
+        onClear = { viewModel.clearDiagnostics() },
+        onDismiss = onDismiss,
+    )
+}
+
+@Composable
+private fun TvSidebarHost(
+    viewModel: VybeViewModel,
+    items: List<TvNavItem>,
+    selectedDestination: TvDestination,
+    onSelectDestination: (TvDestination) -> Unit,
+) {
+    val activePlayback by remember(viewModel) {
+        viewModel.playbackState.map { it.currentTrack to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+
+    TvNavigationSidebar(
+        items = items,
+        selectedDestination = selectedDestination,
+        currentTrack = activePlayback.first,
+        isPlaying = activePlayback.second,
+        progressFlow = viewModel.progressState,
+        onSelectDestination = onSelectDestination,
+        onTogglePlayPause = { viewModel.playback.togglePlayPause() },
+    )
+}
+
+@Composable
+private fun TvAlbumDetailHost(
+    viewModel: VybeViewModel,
+    album: AlbumGroup,
+    onBack: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+) {
+    val activeTrackState by remember(viewModel) {
+        viewModel.playbackState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+
+    AlbumDetailScreen(
+        album = album,
+        currentTrackId = activeTrackState.first,
+        isPlaying = activeTrackState.second,
+        onBack = onBack,
+        onOpenArtist = onOpenArtist,
+        onPlayTracks = { list, idx, shuf, ctx -> viewModel.playTracks(list, idx, shuf, ctx) },
+        onChangeAlbumCover = { id, uri -> viewModel.setCustomAlbumCover(id, uri) },
+        onResetAlbumCover = { id -> viewModel.removeCustomCover(CustomArtworkManager.TYPE_ALBUM, id) },
+        onToggleFavorite = { viewModel.toggleFavorite(it) },
+        onPlayNext = { viewModel.playback.playNextInQueue(it) },
+        onAddToQueue = { viewModel.playback.addToQueue(it) },
+        onAddToPlaylist = {},
+        onShowDetails = {},
+    )
+}
+
+@Composable
+private fun TvPlaylistDetailHost(
+    viewModel: VybeViewModel,
+    playlistId: Long,
+    onBack: () -> Unit,
+) {
+    val playlist by remember(viewModel, playlistId) {
+        viewModel.playlists.map { list -> list.firstOrNull { it.id == playlistId } }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val activeTrackState by remember(viewModel) {
+        viewModel.playbackState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+
+    val pl = playlist
+    if (pl != null) {
+        PlaylistDetailScreen(
+            playlist = pl,
+            allTracks = allTracks,
+            currentTrackId = activeTrackState.first,
+            isPlaying = activeTrackState.second,
+            onBack = onBack,
+            onPlayAll = { shuf ->
+                if (pl.tracks.isNotEmpty()) {
+                    val start = if (shuf) pl.tracks.indices.random() else 0
+                    viewModel.playTracks(pl.tracks, start, shuf, "Плейлист • ${pl.name}")
+                }
+            },
+            onPlayTrackAt = { idx ->
+                viewModel.playTracks(pl.tracks, idx, false, "Плейлист • ${pl.name}")
+            },
+            onRenamePlaylist = { viewModel.renamePlaylist(pl.id, it) },
+            onDeletePlaylist = {
+                viewModel.deletePlaylist(pl.id)
+                onBack()
+            },
+            onChangePlaylistCover = { viewModel.setCustomPlaylistCover(pl.id, it) },
+            onResetPlaylistCover = { viewModel.removeCustomCover(CustomArtworkManager.TYPE_PLAYLIST, pl.id) },
+            onAddTrackToPlaylist = { viewModel.addTrackToPlaylist(pl.id, it) },
+            onRemoveTrackFromPlaylist = { viewModel.removeTrackFromPlaylist(pl.id, it) },
+            onMoveTrack = { from, to -> viewModel.moveTrackInPlaylist(pl.id, from, to) },
+            onToggleFavorite = { viewModel.toggleFavorite(it) },
+            onPlayNext = { viewModel.playback.playNextInQueue(it) },
+            onAddToQueue = { viewModel.playback.addToQueue(it) },
+            onAddToOtherPlaylist = {},
+            onShowDetails = {},
+        )
+    }
+}
+
+@Composable
+private fun TvArtistProfileHost(
+    viewModel: VybeViewModel,
+    onBack: () -> Unit,
+    onOpenLocalAlbum: (AlbumGroup) -> Unit,
+    onOpenOnlineAlbum: (OnlineAlbumItem) -> Unit,
+    onOpenArtist: (String, String, String, String?) -> Unit,
+) {
+    val artistProfileState by viewModel.artistProfileState.collectAsStateWithLifecycle()
+    val downloads by viewModel.downloads.collectAsStateWithLifecycle()
+    val activeTrackState by remember(viewModel) {
+        viewModel.playbackState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+
+    ArtistProfileScreen(
+        state = artistProfileState,
+        downloads = downloads,
+        currentTrackId = activeTrackState.first,
+        isPlaying = activeTrackState.second,
+        onBack = onBack,
+        onRetry = { viewModel.retryArtistProfile() },
+        onToggleFollow = { viewModel.toggleFollowArtist(it) },
+        onPlayTracks = { list, idx, shuf, ctx -> viewModel.playTracks(list, idx, shuf, ctx) },
+        onOpenLocalAlbum = onOpenLocalAlbum,
+        onOpenOnlineAlbum = onOpenOnlineAlbum,
+        onOpenOnlineArtist = { art ->
+            onOpenArtist(art.name, art.sourceType.key, art.id, art.artworkUrl)
+        },
+        onOpenLocalArtist = { art ->
+            onOpenArtist(art.name, "local", "", art.sampleTrack.customArtPath ?: art.sampleTrack.albumArtUri)
+        },
+        onToggleFavorite = { viewModel.toggleFavorite(it) },
+        onPlayNext = { viewModel.playback.playNextInQueue(it) },
+        onAddToQueue = { viewModel.playback.addToQueue(it) },
+        onAddToPlaylist = {},
+        onShowDetails = {},
+        onDownloadTrack = { viewModel.downloadTrack(it) },
+    )
+}
+
+@Composable
+private fun TvEqualizerHost(
+    viewModel: VybeViewModel,
+    onBack: () -> Unit,
+) {
+    val audioEffectsState by viewModel.audioEffectsState.collectAsStateWithLifecycle()
+    val hasActiveTrack by remember(viewModel) {
+        viewModel.playbackState.map { it.currentTrack != null }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+
+    EqualizerScreen(
+        state = audioEffectsState,
+        hasActiveTrack = hasActiveTrack,
+        onBack = onBack,
+        onToggleEnabled = { viewModel.setEqEnabled(it) },
+        onSelectPreset = { viewModel.applyEqPreset(it) },
+        onBandLevelChange = { i, lvl -> viewModel.setEqBandLevel(i, lvl) },
+        onBassBoostChange = { viewModel.setBassBoost(it) },
+        onVirtualizerChange = { viewModel.setVirtualizer(it) },
+    )
+}
+
+@Composable
+private fun TvHomeHost(
+    viewModel: VybeViewModel,
+    onRequestPermission: () -> Unit,
+    onOpenOnlineAlbum: (OnlineAlbumItem) -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+) {
+    val hasPermission by viewModel.hasAudioPermission.collectAsStateWithLifecycle()
+    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val isOnlineAvailable by viewModel.isOnlineAvailable.collectAsStateWithLifecycle()
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val recentlyPlayed by viewModel.recentlyPlayed.collectAsStateWithLifecycle()
+    val personalRecommendations by viewModel.personalRecommendations.collectAsStateWithLifecycle()
+    val trendingOnlineTracks by viewModel.trendingOnlineTracks.collectAsStateWithLifecycle()
+    val moodCollections by viewModel.moodCollections.collectAsStateWithLifecycle()
+    val newOnlineAlbums by viewModel.newOnlineAlbums.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val waveState by viewModel.waveState.collectAsStateWithLifecycle()
+    val activeTrackState by remember(viewModel) {
+        viewModel.playbackState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+
+    TvHomeContent(
+        hasPermission = hasPermission,
+        isScanning = isScanning,
+        isOnlineAvailable = isOnlineAvailable,
+        allTracks = allTracks,
+        recentlyPlayed = recentlyPlayed,
+        personalRecommendations = personalRecommendations,
+        trendingOnlineTracks = trendingOnlineTracks,
+        moodCollections = moodCollections,
+        newOnlineAlbums = newOnlineAlbums,
+        playlists = playlists,
+        waveMood = waveState.selectedMood,
+        waveNote = waveState.statusNote,
+        isWaveLoading = waveState.isLoading,
+        isWavePlaying = waveState.isWaveActive && activeTrackState.second,
+        currentTrackId = activeTrackState.first,
+        onRequestPermission = onRequestPermission,
+        onShuffleAll = { viewModel.shuffleAllLibrary() },
+        onRescan = { viewModel.refreshLibrary() },
+        onPlayWave = { viewModel.startMyWave(null) },
+        onSelectWaveMood = { viewModel.selectWaveMood(it) },
+        onPlayTracks = { list, idx, ctx -> viewModel.playTracks(list, idx, false, ctx) },
+        onPlayMoodCollection = { col ->
+            if (col.tracks.isNotEmpty()) {
+                viewModel.playTracks(col.tracks, 0, false, "Подборка • ${col.title}")
+            } else {
+                viewModel.startMyWave(col.mood)
+            }
+        },
+        onOpenOnlineAlbum = onOpenOnlineAlbum,
+        onOpenPlaylist = onOpenPlaylist,
+    )
+}
+
+@Composable
+private fun TvLibraryHost(
+    viewModel: VybeViewModel,
+    onRequestPermission: () -> Unit,
+    onOpenAlbum: (AlbumGroup) -> Unit,
+    onOpenArtist: (ArtistGroup) -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+) {
+    val hasPermission by viewModel.hasAudioPermission.collectAsStateWithLifecycle()
+    val allTracks by viewModel.allTracks.collectAsStateWithLifecycle()
+    val collections by viewModel.libraryCollections.collectAsStateWithLifecycle()
+    val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+    val activeTrackState by remember(viewModel) {
+        viewModel.playbackState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+
+    TvLibraryContent(
+        hasPermission = hasPermission,
+        allTracks = allTracks,
+        albums = collections.albums,
+        artists = collections.artists,
+        favorites = collections.favorites,
+        playlists = playlists,
+        currentTrackId = activeTrackState.first,
+        isPlaying = activeTrackState.second,
+        onRequestPermission = onRequestPermission,
+        onPlayTracks = { list, idx, shuf -> viewModel.playTracks(list, idx, shuf, "Библиотека") },
+        onToggleFavorite = { viewModel.toggleFavorite(it) },
+        onOpenAlbum = onOpenAlbum,
+        onOpenArtist = onOpenArtist,
+        onOpenPlaylist = onOpenPlaylist,
+    )
+}
+
+@Composable
+private fun TvOnlineHost(
+    viewModel: VybeViewModel,
+    onOpenArtist: (com.example.domain.model.OnlineArtistItem) -> Unit,
+) {
+    val onlineCatalogQuery by viewModel.onlineCatalogQuery.collectAsStateWithLifecycle()
+    val trendingOnlineTracks by viewModel.trendingOnlineTracks.collectAsStateWithLifecycle()
+    val isTrendingLoading by viewModel.isTrendingLoading.collectAsStateWithLifecycle()
+    val onlineCatalogResults by viewModel.onlineCatalogResults.collectAsStateWithLifecycle()
+    val isOnlineCatalogSearching by viewModel.isOnlineCatalogSearching.collectAsStateWithLifecycle()
+    val onlineDrillTitle by viewModel.onlineDrillTitle.collectAsStateWithLifecycle()
+    val onlineDrillTracks by viewModel.onlineDrillTracks.collectAsStateWithLifecycle()
+    val isOnlineDrillLoading by viewModel.isOnlineDrillLoading.collectAsStateWithLifecycle()
+    val activeTrackState by remember(viewModel) {
+        viewModel.playbackState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+
+    TvOnlineContent(
+        query = onlineCatalogQuery,
+        trendingTracks = trendingOnlineTracks,
+        isTrendingLoading = isTrendingLoading,
+        searchResults = onlineCatalogResults,
+        isSearching = isOnlineCatalogSearching,
+        drillTitle = onlineDrillTitle,
+        drillTracks = onlineDrillTracks,
+        isDrillLoading = isOnlineDrillLoading,
+        currentTrackId = activeTrackState.first,
+        isPlaying = activeTrackState.second,
+        onQueryChange = { viewModel.updateOnlineCatalogQuery(it) },
+        onRefresh = { viewModel.refreshOnlineTrending() },
+        onCloseDrill = { viewModel.closeOnlineDrillDown() },
+        onPlayTracks = { list, idx, ctx -> viewModel.playTracks(list, idx, false, ctx) },
+        onToggleFavorite = { viewModel.toggleFavorite(it) },
+        onOpenArtist = onOpenArtist,
+        onOpenAlbum = { viewModel.openOnlineAlbum(it) },
+    )
+}
+
+@Composable
+private fun TvSearchHost(
+    viewModel: VybeViewModel,
+) {
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val searchResults by viewModel.searchResults.collectAsStateWithLifecycle()
+    val searchOnlineResults by viewModel.searchOnlineResults.collectAsStateWithLifecycle()
+    val isSearchOnlineLoading by viewModel.isSearchOnlineLoading.collectAsStateWithLifecycle()
+    val activeTrackState by remember(viewModel) {
+        viewModel.playbackState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null to false)
+
+    TvSearchContent(
+        query = searchQuery,
+        localTracks = searchResults.tracks,
+        onlineTracks = searchOnlineResults.tracks,
+        isOnlineSearching = isSearchOnlineLoading,
+        currentTrackId = activeTrackState.first,
+        isPlaying = activeTrackState.second,
+        onQueryChange = {
+            viewModel.updateSearchQuery(it)
+            viewModel.setSearchScope(SearchScope.ALL)
+        },
+        onCommitQuery = { viewModel.commitSearchQuery(it) },
+        onPlayTracks = { list, idx, ctx -> viewModel.playTracks(list, idx, false, ctx) },
+        onToggleFavorite = { viewModel.toggleFavorite(it) },
+    )
+}
+
+@Composable
+private fun TvPlayerHost(
+    viewModel: VybeViewModel,
+    onOpenArtist: (String, String, String?) -> Unit,
+    onOpenEqualizer: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+) {
+    val playbackState by viewModel.playbackState.collectAsStateWithLifecycle()
+    val activeLyrics by viewModel.activeLyrics.collectAsStateWithLifecycle()
+    val isLyricsSearching by viewModel.isLyricsSearching.collectAsStateWithLifecycle()
+
+    TvPlayerScreen(
+        playbackState = playbackState,
+        progressFlow = viewModel.progressState,
+        activeLyrics = activeLyrics,
+        isLyricsSearching = isLyricsSearching,
+        onTogglePlayPause = { viewModel.playback.togglePlayPause() },
+        onSkipPrevious = { viewModel.playback.skipToPrevious() },
+        onSkipNext = { viewModel.playback.skipToNext() },
+        onSeekTo = { viewModel.playback.seekTo(it) },
+        onToggleShuffle = { viewModel.playback.toggleShuffle() },
+        onCycleRepeat = { viewModel.playback.cycleRepeatMode() },
+        onToggleFavorite = { viewModel.toggleFavorite(it) },
+        onOpenArtist = { trk ->
+            val src = if (trk.isOnline) trk.sourceId.ifBlank { "hitmos" } else "local"
+            val primaryArtist = TrackPersistenceMapper.primaryArtistName(trk.artist)
+            onOpenArtist(primaryArtist, src, trk.onlineArtUrl ?: trk.albumArtUri)
+        },
+        onOpenEqualizer = onOpenEqualizer,
+        onOpenSleepTimer = onOpenSleepTimer,
+        onPlaybackSpeedChange = { viewModel.setPlaybackSpeed(it) },
+        onSearchOnlineLyrics = { viewModel.searchLyricsOnlineNow(it) },
+        onSaveLyrics = { t, r, o, s -> viewModel.saveLyrics(t, r, o, s) },
+        onUpdateLyricsOffset = { t, l, o -> viewModel.updateLyricsOffset(t, l, o) },
+        onImportLyricsFile = { t, u, cb -> viewModel.importLyricsFromUri(t, u, cb) },
+        onDeleteLyrics = { viewModel.deleteLyrics(it) },
+        onJumpToQueueIndex = { viewModel.playback.jumpToQueueIndex(it) },
+    )
+}
+
+@Composable
+private fun TvSettingsHost(
+    viewModel: VybeViewModel,
+    onOpenEqualizer: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onOpenDiagnostics: () -> Unit,
+) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val folders by remember(viewModel) {
+        viewModel.libraryCollections.map { it.folders }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val cacheSizeBytes by viewModel.artworkCacheSizeBytes.collectAsStateWithLifecycle()
+    val diagnosticCount by remember(viewModel) {
+        viewModel.diagnosticLogs.map { it.size }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = 0)
+    val sleepTimerRemainingMs by remember(viewModel) {
+        viewModel.progressState.map { it.sleepTimerRemainingMs }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
+
+    SettingsScreen(
+        settings = settings,
+        folders = folders,
+        sleepTimerRemainingMs = sleepTimerRemainingMs,
+        artworkCacheSizeBytes = cacheSizeBytes,
+        onSetThemeMode = { viewModel.setThemeMode(it) },
+        onSetAccentPreset = { viewModel.setAccentPreset(it) },
+        onSetAnimationsEnabled = { viewModel.setAnimationsEnabled(it) },
+        onSetEndOfQueueAction = { viewModel.setEndOfQueueAction(it) },
+        onSetShuffleDefault = { viewModel.setDefaultShuffle(it) },
+        onSetRepeatMode = { viewModel.setDefaultRepeatMode(it) },
+        onSetAutoPlayNext = { viewModel.setAutoPlayNext(it) },
+        onSetAutoSearchLyrics = { viewModel.setAutoSearchLyrics(it) },
+        onOpenEqualizer = onOpenEqualizer,
+        onSetHideShortTracks = { viewModel.setHideShortTracks(it) },
+        onSetMinDurationSec = { viewModel.setMinDurationSec(it) },
+        onExcludeFolder = { viewModel.excludeFolder(it) },
+        onRemoveExcludedFolder = { viewModel.removeExcludedFolder(it) },
+        onAddSafFolder = { viewModel.addSafFolder(it) },
+        onRemoveSafFolder = { viewModel.removeSafFolder(it) },
+        onRescanLibrary = { viewModel.refreshLibrary() },
+        onOpenSleepTimer = onOpenSleepTimer,
+        onClearArtworkCache = { viewModel.clearArtworkCache() },
+        onClearPlaybackHistory = { viewModel.clearPlaybackHistory() },
+        diagnosticEntryCount = diagnosticCount,
+        onOpenDiagnostics = onOpenDiagnostics,
+        onSetPlaybackSpeed = { viewModel.setPlaybackSpeed(it) },
+        onSetPreservePitch = { viewModel.setPreservePitch(it) },
+        progressFlow = viewModel.progressState,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+    )
 }
 
 @Composable
@@ -582,30 +815,32 @@ private fun TvHomeContent(
     onOpenPlaylist: (Long) -> Unit,
 ) {
     val primary = MaterialTheme.colorScheme.primary
+    val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
+    val heroBrush = remember(primary, surfaceContainer) {
+        Brush.horizontalGradient(
+            listOf(
+                primary.copy(alpha = 0.22f),
+                surfaceContainer,
+            ),
+        )
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 22.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         // Hero Banner: Моя волна + Quick Actions
-        item(key = "tv_hero") {
+        item(key = "tv_hero", contentType = "tv_hero") {
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color = surfaceContainer,
                 border = BorderStroke(1.dp, primary.copy(alpha = 0.35f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    primary.copy(alpha = 0.22f),
-                                    MaterialTheme.colorScheme.surfaceContainer,
-                                ),
-                            ),
-                        )
+                        .background(heroBrush)
                         .padding(22.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -667,9 +902,9 @@ private fun TvHomeContent(
         }
 
         // Quick Mood selector row
-        item(key = "tv_mood_chips") {
+        item(key = "tv_mood_chips", contentType = "tv_chips") {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                items(WaveMood.entries, key = { it.key }) { mood ->
+                items(WaveMood.entries, key = { it.key }, contentType = { "tv_mood_pill" }) { mood ->
                     TvFocusablePill(
                         label = mood.label,
                         selected = mood == waveMood,
@@ -680,7 +915,7 @@ private fun TvHomeContent(
         }
 
         if (recentlyPlayed.isNotEmpty()) {
-            item(key = "tv_recent") {
+            item(key = "tv_recent", contentType = "tv_shelf") {
                 TvTrackShelf(
                     title = "Недавно прослушанное",
                     tracks = recentlyPlayed.take(12),
@@ -691,7 +926,7 @@ private fun TvHomeContent(
         }
 
         if (personalRecommendations.isNotEmpty()) {
-            item(key = "tv_recs") {
+            item(key = "tv_recs", contentType = "tv_shelf") {
                 TvTrackShelf(
                     title = "Рекомендуем для вас",
                     tracks = personalRecommendations.take(12),
@@ -702,7 +937,7 @@ private fun TvHomeContent(
         }
 
         if (trendingOnlineTracks.isNotEmpty()) {
-            item(key = "tv_trending") {
+            item(key = "tv_trending", contentType = "tv_shelf") {
                 TvTrackShelf(
                     title = "Популярное онлайн",
                     tracks = trendingOnlineTracks.take(12),
@@ -713,11 +948,11 @@ private fun TvHomeContent(
         }
 
         if (moodCollections.isNotEmpty()) {
-            item(key = "tv_moods") {
+            item(key = "tv_moods", contentType = "tv_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(title = "Подборки по настроению")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(moodCollections, key = { it.id }) { col ->
+                        items(moodCollections, key = { it.id }, contentType = { "tv_mood_card" }) { col ->
                             val sample = col.tracks.firstOrNull()
                             TvFocusableCard(
                                 onClick = { onPlayMoodCollection(col) },
@@ -754,11 +989,11 @@ private fun TvHomeContent(
         }
 
         if (newOnlineAlbums.isNotEmpty()) {
-            item(key = "tv_new_albums") {
+            item(key = "tv_new_albums", contentType = "tv_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(title = "Новые альбомы")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(newOnlineAlbums, key = { "${it.sourceType}_${it.id}" }) { alb ->
+                        items(newOnlineAlbums, key = { "${it.sourceType}_${it.id}" }, contentType = { "tv_album_card" }) { alb ->
                             TvFocusableCard(
                                 onClick = { onOpenOnlineAlbum(alb) },
                                 modifier = Modifier.width(164.dp),
@@ -788,11 +1023,11 @@ private fun TvHomeContent(
         }
 
         if (playlists.isNotEmpty()) {
-            item(key = "tv_playlists") {
+            item(key = "tv_playlists", contentType = "tv_shelf") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionHeader(title = "Мои плейлисты")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(playlists, key = { "tv_pl_${it.id}" }) { pl ->
+                        items(playlists, key = { "tv_pl_${it.id}" }, contentType = { "tv_playlist_card" }) { pl ->
                             TvFocusableCard(
                                 onClick = { onOpenPlaylist(pl.id) },
                                 modifier = Modifier.width(160.dp),
@@ -829,7 +1064,7 @@ private fun TvTrackShelf(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionHeader(title = title)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            itemsIndexed(tracks, key = { idx, t -> "${title}_${t.id}_$idx" }) { idx, track ->
+            itemsIndexed(tracks, key = { idx, t -> "${title}_${t.id}_$idx" }, contentType = { _, _ -> "tv_shelf_track" }) { idx, track ->
                 val isCur = track.id == currentTrackId
                 TvFocusableCard(
                     onClick = { onPlayAt(idx) },
@@ -908,7 +1143,7 @@ private fun TvLibraryContent(
     ) {
         Text("Библиотека", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(cats, key = { it.name }) { c ->
+            items(cats, key = { it.name }, contentType = { "tv_cat_pill" }) { c ->
                 TvFocusablePill(
                     label = c.label,
                     selected = c == category,
@@ -930,7 +1165,7 @@ private fun TvLibraryContent(
         when (category) {
             LibraryCategory.ALL_SONGS -> {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(allTracks, key = { _, t -> "tv_lib_${t.id}" }) { idx, track ->
+                    itemsIndexed(allTracks, key = { _, t -> "tv_lib_${t.id}" }, contentType = { _, _ -> "tv_track" }) { idx, track ->
                         TvFocusableTrackRow(
                             track = track,
                             isCurrentTrack = track.id == currentTrackId,
@@ -944,7 +1179,7 @@ private fun TvLibraryContent(
 
             LibraryCategory.FAVORITES -> {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(favorites, key = { _, t -> "tv_fav_${t.id}" }) { idx, track ->
+                    itemsIndexed(favorites, key = { _, t -> "tv_fav_${t.id}" }, contentType = { _, _ -> "tv_track" }) { idx, track ->
                         TvFocusableTrackRow(
                             track = track,
                             isCurrentTrack = track.id == currentTrackId,
@@ -958,7 +1193,7 @@ private fun TvLibraryContent(
 
             LibraryCategory.ALBUMS -> {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(albums, key = { "tv_alb_${it.id}_${it.title}" }) { alb ->
+                    items(albums, key = { "tv_alb_${it.id}_${it.title}" }, contentType = { "tv_album" }) { alb ->
                         TvFocusableCard(onClick = { onOpenAlbum(alb) }, modifier = Modifier.fillMaxWidth()) {
                             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 TrackArtwork(
@@ -985,7 +1220,7 @@ private fun TvLibraryContent(
 
             LibraryCategory.ARTISTS -> {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(artists, key = { "tv_art_${it.name}" }) { art ->
+                    items(artists, key = { "tv_art_${it.name}" }, contentType = { "tv_artist" }) { art ->
                         TvFocusableCard(onClick = { onOpenArtist(art) }, modifier = Modifier.fillMaxWidth()) {
                             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Rounded.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
@@ -1002,7 +1237,7 @@ private fun TvLibraryContent(
 
             else -> {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(playlists, key = { "tv_pl_list_${it.id}" }) { pl ->
+                    items(playlists, key = { "tv_pl_list_${it.id}" }, contentType = { "tv_playlist" }) { pl ->
                         TvFocusableCard(onClick = { onOpenPlaylist(pl.id) }, modifier = Modifier.fillMaxWidth()) {
                             Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 PlaylistCoverArtwork(
@@ -1109,9 +1344,9 @@ private fun TvOnlineContent(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (drillTitle == null && query.isNotBlank() && searchResults.artists.isNotEmpty()) {
-                    item(key = "tv_online_artists") {
+                    item(key = "tv_online_artists", contentType = "tv_artists_row") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(searchResults.artists.take(8), key = { "${it.sourceType}_${it.id}" }) { art ->
+                            items(searchResults.artists.take(8), key = { "${it.sourceType}_${it.id}" }, contentType = { "tv_pill" }) { art ->
                                 TvFocusablePill(
                                     label = art.name,
                                     selected = false,
@@ -1123,9 +1358,9 @@ private fun TvOnlineContent(
                     }
                 }
                 if (drillTitle == null && query.isNotBlank() && searchResults.albums.isNotEmpty()) {
-                    item(key = "tv_online_albums") {
+                    item(key = "tv_online_albums", contentType = "tv_albums_row") {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(searchResults.albums.take(8), key = { "${it.sourceType}_${it.id}" }) { alb ->
+                            items(searchResults.albums.take(8), key = { "${it.sourceType}_${it.id}" }, contentType = { "tv_pill" }) { alb ->
                                 TvFocusablePill(
                                     label = alb.title,
                                     selected = false,
@@ -1136,7 +1371,7 @@ private fun TvOnlineContent(
                         }
                     }
                 }
-                itemsIndexed(activeList, key = { idx, t -> "tv_onl_${t.id}_$idx" }) { idx, track ->
+                itemsIndexed(activeList, key = { idx, t -> "tv_onl_${t.id}_$idx" }, contentType = { _, _ -> "tv_track" }) { idx, track ->
                     TvFocusableTrackRow(
                         track = track,
                         isCurrentTrack = track.id == currentTrackId,
@@ -1202,7 +1437,7 @@ private fun TvSearchContent(
             )
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(merged, key = { idx, t -> "tv_srch_${t.id}_$idx" }) { idx, track ->
+                itemsIndexed(merged, key = { idx, t -> "tv_srch_${t.id}_$idx" }, contentType = { _, _ -> "tv_track" }) { idx, track ->
                     TvFocusableTrackRow(
                         track = track,
                         isCurrentTrack = track.id == currentTrackId,

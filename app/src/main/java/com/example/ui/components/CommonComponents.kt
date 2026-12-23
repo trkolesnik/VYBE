@@ -63,6 +63,11 @@ import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.ui.theme.VybeMonoBody
 import com.example.util.Formatters
 
+private val TrackThumbShape = RoundedCornerShape(8.dp)
+private val FormatPillShape = RoundedCornerShape(4.dp)
+private val BarShape = RoundedCornerShape(1.5.dp)
+private val BottomOrigin = TransformOrigin(0.5f, 1f)
+
 @Composable
 fun TrackListItem(
     track: Track,
@@ -116,7 +121,7 @@ fun TrackListItem(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(TrackThumbShape)
                             .background(Color.Black.copy(alpha = 0.52f)),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -149,23 +154,26 @@ fun TrackListItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    FormatPill(
-                        text = when {
+                    val formatText = remember(track.isOnline, track.sourceName, track.format, track.isDownloadable) {
+                        when {
                             track.isOnline && track.sourceName.contains("Hitmos", ignoreCase = true) ->
                                 track.format.ifBlank { "MP3" }
                             track.isOnline && track.isDownloadable -> "CC • ${track.format}"
                             else -> track.format
-                        },
-                    )
-                    val subtitle = buildString {
-                        append(track.artist)
-                        if (track.durationMs > 0L) {
-                            append(" • ")
-                            append(Formatters.formatDuration(track.durationMs))
                         }
-                        if (track.isOnline) {
-                            append(" • ")
-                            append(track.sourceName)
+                    }
+                    FormatPill(text = formatText)
+                    val subtitle = remember(track.artist, track.durationMs, track.isOnline, track.sourceName) {
+                        buildString {
+                            append(track.artist)
+                            if (track.durationMs > 0L) {
+                                append(" • ")
+                                append(Formatters.formatDuration(track.durationMs))
+                            }
+                            if (track.isOnline) {
+                                append(" • ")
+                                append(track.sourceName)
+                            }
                         }
                     }
                     Text(
@@ -246,48 +254,50 @@ fun TrackListItem(
                         modifier = Modifier.size(20.dp),
                     )
                 }
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Играть следующим") },
-                        onClick = {
-                            menuExpanded = false
-                            onPlayNext()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Добавить в очередь") },
-                        onClick = {
-                            menuExpanded = false
-                            onAddToQueue()
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Добавить в плейлист") },
-                        onClick = {
-                            menuExpanded = false
-                            onAddToPlaylist()
-                        },
-                    )
-                    if (track.isDownloadable && onDownloadClick != null) {
+                if (menuExpanded) {
+                    DropdownMenu(
+                        expanded = true,
+                        onDismissRequest = { menuExpanded = false },
+                    ) {
                         DropdownMenuItem(
-                            text = { Text("Скачать трек") },
+                            text = { Text("Играть следующим") },
                             onClick = {
                                 menuExpanded = false
-                                onDownloadClick()
+                                onPlayNext()
                             },
                         )
+                        DropdownMenuItem(
+                            text = { Text("Добавить в очередь") },
+                            onClick = {
+                                menuExpanded = false
+                                onAddToQueue()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Добавить в плейлист") },
+                            onClick = {
+                                menuExpanded = false
+                                onAddToPlaylist()
+                            },
+                        )
+                        if (track.isDownloadable && onDownloadClick != null) {
+                            DropdownMenuItem(
+                                text = { Text("Скачать трек") },
+                                onClick = {
+                                    menuExpanded = false
+                                    onDownloadClick()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("О файле") },
+                            onClick = {
+                                menuExpanded = false
+                                onShowDetails()
+                            },
+                        )
+                        extraMenuActions?.invoke { menuExpanded = false }
                     }
-                    DropdownMenuItem(
-                        text = { Text("О файле") },
-                        onClick = {
-                            menuExpanded = false
-                            onShowDetails()
-                        },
-                    )
-                    extraMenuActions?.invoke { menuExpanded = false }
                 }
             }
         }
@@ -306,7 +316,7 @@ fun FormatPill(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(4.dp),
+        shape = FormatPillShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Text(
@@ -338,27 +348,25 @@ fun MiniPlayingBars(
     }
 
     val transition = rememberInfiniteTransition(label = "eq_bars")
-    val bar1 by transition.animateFloat(
+    val bar1State = transition.animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(420), RepeatMode.Reverse),
         label = "bar1",
     )
-    val bar2 by transition.animateFloat(
+    val bar2State = transition.animateFloat(
         initialValue = 0.9f,
         targetValue = 0.3f,
         animationSpec = infiniteRepeatable(tween(360), RepeatMode.Reverse),
         label = "bar2",
     )
-    val bar3 by transition.animateFloat(
+    val bar3State = transition.animateFloat(
         initialValue = 0.45f,
         targetValue = 0.95f,
         animationSpec = infiniteRepeatable(tween(500), RepeatMode.Reverse),
         label = "bar3",
     )
 
-    val barShape = remember { RoundedCornerShape(1.5.dp) }
-    val bottomOrigin = remember { TransformOrigin(0.5f, 1f) }
     Row(
         modifier = modifier.height(16.dp),
         horizontalArrangement = Arrangement.spacedBy(2.5.dp),
@@ -369,30 +377,30 @@ fun MiniPlayingBars(
                 .width(3.dp)
                 .fillMaxHeight()
                 .graphicsLayer {
-                    scaleY = bar1
-                    transformOrigin = bottomOrigin
+                    scaleY = bar1State.value
+                    transformOrigin = BottomOrigin
                 }
-                .background(color, barShape),
+                .background(color, BarShape),
         )
         Box(
             modifier = Modifier
                 .width(3.dp)
                 .fillMaxHeight()
                 .graphicsLayer {
-                    scaleY = bar2
-                    transformOrigin = bottomOrigin
+                    scaleY = bar2State.value
+                    transformOrigin = BottomOrigin
                 }
-                .background(color, barShape),
+                .background(color, BarShape),
         )
         Box(
             modifier = Modifier
                 .width(3.dp)
                 .fillMaxHeight()
                 .graphicsLayer {
-                    scaleY = bar3
-                    transformOrigin = bottomOrigin
+                    scaleY = bar3State.value
+                    transformOrigin = BottomOrigin
                 }
-                .background(color, barShape),
+                .background(color, BarShape),
         )
     }
 }

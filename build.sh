@@ -17,7 +17,7 @@ if [ -x "$TERMUX_AAPT2" ]; then
   GRADLE_ARGS+=("-Pandroid.aapt2FromMavenOverride=$TERMUX_AAPT2")
 fi
 
-echo "=== Building VYBE 3.0 APK ==="
+echo "=== Building VYBE 5.0 APK ==="
 "$GRADLE_CMD" :app:assembleDebug "${GRADLE_ARGS[@]}"
 
 RAW_APK="$ROOT_DIR/app/build/outputs/apk/debug/app-debug.apk"
@@ -27,12 +27,12 @@ if [ ! -f "$RAW_APK" ]; then
 fi
 
 mkdir -p "$ROOT_DIR/output"
-cp -f "$RAW_APK" "$ROOT_DIR/output/VYBE-3.0.apk"
-cp -f "$RAW_APK" "$ROOT_DIR/VYBE-3.0.apk"
+cp -f "$RAW_APK" "$ROOT_DIR/output/VYBE-5.0.apk"
+cp -f "$RAW_APK" "$ROOT_DIR/VYBE-5.0.apk"
 
-echo "[OK] Created: $ROOT_DIR/VYBE-3.0.apk"
-echo "[OK] Created: $ROOT_DIR/output/VYBE-3.0.apk"
-ls -lh "$ROOT_DIR/VYBE-3.0.apk"
+echo "[OK] Created: $ROOT_DIR/VYBE-5.0.apk"
+echo "[OK] Created: $ROOT_DIR/output/VYBE-5.0.apk"
+ls -lh "$ROOT_DIR/VYBE-5.0.apk"
 
 echo "=== Creating Source Archives ==="
 tar --exclude='.git' \
@@ -41,11 +41,11 @@ tar --exclude='.git' \
     --exclude='app/build' \
     --exclude='output' \
     --exclude='*.apk' \
-    -czf "$ROOT_DIR/output/VYBE-3.0-source.tar.gz" -C "$ROOT_DIR" .
-echo "[OK] Created: $ROOT_DIR/output/VYBE-3.0-source.tar.gz"
-ls -lh "$ROOT_DIR/output/VYBE-3.0-source.tar.gz"
+    -czf "$ROOT_DIR/output/VYBE-5.0-source.tar.gz" -C "$ROOT_DIR" .
+echo "[OK] Created: $ROOT_DIR/output/VYBE-5.0-source.tar.gz"
+ls -lh "$ROOT_DIR/output/VYBE-5.0-source.tar.gz"
 
-ZIP_OUT="$ROOT_DIR/output/VYBE-3.0-source.zip"
+ZIP_OUT="$ROOT_DIR/output/VYBE-5.0-source.zip"
 rm -f "$ZIP_OUT"
 if command -v zip >/dev/null 2>&1; then
   (cd "$ROOT_DIR" && zip -rq "$ZIP_OUT" . \
@@ -82,12 +82,12 @@ SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/android-sdk}}"
 APKSIGNER="$(find "$SDK_DIR/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
 if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
   echo "=== Verifying APK Signature ==="
-  "$APKSIGNER" verify --print-certs "$ROOT_DIR/VYBE-3.0.apk"
+  "$APKSIGNER" verify --print-certs "$ROOT_DIR/VYBE-5.0.apk"
 fi
 
 if [ -x "$TERMUX_AAPT2" ]; then
   echo "=== APK Metadata ==="
-  "$TERMUX_AAPT2" dump badging "$ROOT_DIR/VYBE-3.0.apk" | grep -E "package:|application-label:|native-code:" || true
+  "$TERMUX_AAPT2" dump badging "$ROOT_DIR/VYBE-5.0.apk" | grep -E "package:|application-label:|native-code:" || true
 fi
 
-echo "=== VYBE 3.0 Build Complete ==="
+echo "=== VYBE 5.0 Build Complete ==="
