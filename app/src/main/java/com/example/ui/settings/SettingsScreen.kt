@@ -9,6 +9,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CreateNewFolder
@@ -67,6 +70,8 @@ import com.example.domain.model.FolderGroup
 import com.example.domain.model.PlaybackProgressState
 import com.example.domain.model.RepeatModeOption
 import com.example.domain.model.ThemeMode
+import com.example.ui.account.AccountSettingsCardContent
+import com.example.ui.account.AccountUiState
 import com.example.ui.theme.VybeMonoBody
 import com.example.util.Formatters
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,6 +89,7 @@ private fun formatSettingsSpeed(speed: Float): String {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     settings: UserSettings,
@@ -113,6 +119,10 @@ fun SettingsScreen(
     onOpenDiagnostics: () -> Unit = {},
     onSetPlaybackSpeed: (Float) -> Unit = {},
     onSetPreservePitch: (Boolean) -> Unit = {},
+    accountState: AccountUiState = AccountUiState(),
+    onAccountSignInClick: () -> Unit = {},
+    onAccountSyncClick: () -> Unit = {},
+    onAccountSignOutClick: () -> Unit = {},
     progressFlow: StateFlow<PlaybackProgressState> = remember(sleepTimerRemainingMs) {
         MutableStateFlow(PlaybackProgressState(sleepTimerRemainingMs = sleepTimerRemainingMs))
     },
@@ -364,6 +374,19 @@ fun SettingsScreen(
             )
         }
 
+        // 0. Аккаунт и облачная синхронизация
+        item { SettingsSectionTitle("Аккаунт") }
+        item {
+            SettingsCard {
+                AccountSettingsCardContent(
+                    state = accountState,
+                    onSignInClick = onAccountSignInClick,
+                    onSyncNowClick = onAccountSyncClick,
+                    onSignOutClick = onAccountSignOutClick,
+                )
+            }
+        }
+
         // 1. Внешний вид
         item { SettingsSectionTitle("Внешний вид") }
         item {
@@ -371,12 +394,15 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("Тема оформления", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         ThemeMode.entries.forEach { mode ->
                             FilterChip(
                                 selected = settings.themeMode == mode,
                                 onClick = { onSetThemeMode(mode) },
-                                label = { Text(mode.label) },
+                                label = { Text(mode.label, maxLines = 1) },
                                 modifier = Modifier.testTag("settings_theme_${mode.key}"),
                             )
                         }
@@ -386,9 +412,10 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text("Акцентный цвет", style = MaterialTheme.typography.titleMedium)
                     Spacer(modifier = Modifier.height(10.dp))
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AccentPreset.entries.forEach { preset ->
                             val selected = settings.accentPreset == preset
@@ -412,7 +439,7 @@ fun SettingsScreen(
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
                                         contentDescription = preset.label,
-                                        tint = Color.White,
+                                        tint = preset.onPrimaryDark,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }

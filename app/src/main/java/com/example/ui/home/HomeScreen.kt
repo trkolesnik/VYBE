@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.ThumbDown
@@ -88,6 +89,7 @@ import com.example.domain.model.LocalMix
 import com.example.domain.model.MoodCollection
 import com.example.domain.model.OnlineAlbumItem
 import com.example.domain.model.PlaylistWithTracks
+import com.example.domain.model.RadioStation
 import com.example.domain.model.Track
 import com.example.domain.model.WaveFeedbackType
 import com.example.domain.model.WaveMood
@@ -99,6 +101,8 @@ import com.example.ui.components.PlaylistCoverArtwork
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.TrackArtwork
 import com.example.ui.components.TrackListItem
+import com.example.ui.account.AccountAvatarButton
+import com.example.ui.account.AccountUiState
 import com.example.ui.online.OnlineAlbumTile
 import com.example.ui.theme.LocalAnimationsEnabled
 import com.example.util.Formatters
@@ -146,6 +150,10 @@ fun HomeScreen(
     onOpenAllSongs: () -> Unit,
     onOpenFavorites: () -> Unit,
     onOpenOnlineTab: () -> Unit,
+    radioStations: List<RadioStation> = emptyList(),
+    onPlayRadioStation: (RadioStation) -> Unit = {},
+    accountState: AccountUiState = AccountUiState(),
+    onOpenAccount: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val greeting = remember {
@@ -283,19 +291,28 @@ fun HomeScreen(
                         )
                     }
 
-                    if (hasPermission) {
-                        IconButton(
-                            onClick = onRescan,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("home_rescan_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Обновить библиотеку",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        if (hasPermission) {
+                            IconButton(
+                                onClick = onRescan,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("home_rescan_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Обновить библиотеку",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
+                        AccountAvatarButton(
+                            state = accountState,
+                            onClick = onOpenAccount,
+                        )
                     }
                 }
 
@@ -394,7 +411,7 @@ fun HomeScreen(
         }
 
         // Моя волна Hero Card (available anytime!)
-        item {
+        item(key = "home_my_wave", contentType = "wave_hero") {
             MyWaveHeroCard(
                 waveState = waveState,
                 isWavePlaying = waveState.isWaveActive && isPlaying,
@@ -403,7 +420,37 @@ fun HomeScreen(
                 onOpenTune = { showWaveTuneSheet = true },
                 onWaveFeedback = onWaveFeedback,
             )
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+        }
+
+        // Радио в эфире
+        if (radioStations.isNotEmpty()) {
+            item(key = "home_radio", contentType = "radio_shelf") {
+                SectionHeader(
+                    title = "Радио",
+                    subtitle = "Прямой эфир 24/7",
+                    actionText = "Все",
+                    onActionClick = onOpenOnlineTab,
+                )
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(
+                        items = radioStations.take(10),
+                        key = { "hr_${it.id}" },
+                        contentType = { "radio_tile" },
+                    ) { station ->
+                        val isActiveStation = currentTrack?.isLive == true && currentTrack.sourceTrackId == station.id
+                        HomeRadioTile(
+                            station = station,
+                            isActive = isActiveStation,
+                            onClick = { onPlayRadioStation(station) },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
         }
 
         if (!hasPermission) {
@@ -507,7 +554,7 @@ fun HomeScreen(
             item(key = "home_trending", contentType = "home_shelf") {
                 SectionHeader(
                     title = "Популярные композиции",
-                    subtitle = "Полные треки из открытых источников",
+                    subtitle = "Чарт и новинки",
                     actionText = "Все",
                     onActionClick = onOpenOnlineTab,
                 )
@@ -740,14 +787,16 @@ private fun MyWaveHeroCard(
         null
     }
 
-    val cardShape = remember { RoundedCornerShape(18.dp) }
-    val ringOrigin = remember { TransformOrigin(0.84f, 0.42f) }
+    val cardShape = remember { RoundedCornerShape(22.dp) }
+    val ringOrigin = remember { TransformOrigin(0.5f, 0.45f) }
     val heroGradient = remember(surfaceContainer, primaryColor) {
-        Brush.horizontalGradient(
+        Brush.radialGradient(
             colors = listOf(
-                surfaceContainer.copy(alpha = 0.92f),
-                primaryColor.copy(alpha = 0.14f),
+                primaryColor.copy(alpha = 0.28f),
+                primaryColor.copy(alpha = 0.08f),
+                Color.Transparent,
             ),
+            radius = 520f,
         )
     }
 
@@ -757,8 +806,8 @@ private fun MyWaveHeroCard(
             .padding(horizontal = 16.dp)
             .testTag("home_my_wave_card"),
         shape = cardShape,
-        color = surfaceContainer,
-        border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.35f)),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, primaryColor.copy(alpha = 0.28f)),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             Spacer(
@@ -852,8 +901,12 @@ private fun MyWaveHeroCard(
                     Button(
                         onClick = onPlayPauseWave,
                         enabled = !waveState.isLoading,
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(24.dp),
                         contentPadding = PaddingValues(horizontal = 14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                        ),
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
@@ -1108,10 +1161,8 @@ private fun HorizontalTrackTile(
             )
             FormatPill(
                 text = when {
-                    track.isOnline && track.sourceName.contains("Hitmos", ignoreCase = true) ->
-                        track.format.ifBlank { "MP3" }
-                    track.isOnline && track.isDownloadable -> "CC"
-                    else -> track.format
+                    track.isLive -> "ЭФИР"
+                    else -> track.format.ifBlank { "MP3" }
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -1133,6 +1184,83 @@ private fun HorizontalTrackTile(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun HomeRadioTile(
+    station: RadioStation,
+    isActive: Boolean,
+    onClick: () -> Unit,
+) {
+    val accent = station.accentColor
+    val bgBrush = remember(accent, isActive) {
+        Brush.linearGradient(
+            colors = listOf(
+                accent.copy(alpha = if (isActive) 0.42f else 0.24f),
+                Color.Black.copy(alpha = 0.9f),
+            ),
+        )
+    }
+    Surface(
+        modifier = Modifier
+            .width(142.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .testTag("home_radio_${station.id}"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            if (isActive) 1.5.dp else 0.75.dp,
+            if (isActive) MaterialTheme.colorScheme.primary else accent.copy(alpha = 0.35f),
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(bgBrush)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.22f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Radio,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                FormatPill(text = "ЭФИР")
+            }
+            Column {
+                Text(
+                    text = station.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = station.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

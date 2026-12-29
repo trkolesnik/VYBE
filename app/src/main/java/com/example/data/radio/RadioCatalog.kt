@@ -1,0 +1,245 @@
+package com.example.data.radio
+
+import androidx.compose.ui.graphics.Color
+import com.example.data.online.OnlineTrackIdGenerator
+import com.example.domain.model.PlaybackAvailability
+import com.example.domain.model.RadioCategory
+import com.example.domain.model.RadioStation
+import com.example.domain.model.Track
+
+/**
+ * Curated catalog of verified live HTTPS radio stations (MP3/AAC) playable natively via ExoPlayer.
+ */
+object RadioCatalog {
+
+    val stations: List<RadioStation> = listOf(
+        RadioStation(
+            id = "radio_europa_plus",
+            name = "Европа Плюс",
+            subtitle = "Главные мировые хиты",
+            streamUrl = "https://ep128.hostingradio.ru:8030/ep128",
+            category = RadioCategory.POP,
+            bitrateLabel = "MP3 • 128 kbps",
+            accentColor = Color(0xFFFF4D4F),
+        ),
+        RadioStation(
+            id = "radio_record_main",
+            name = "Радио Рекорд",
+            subtitle = "Танцевальная музыка №1",
+            streamUrl = "https://radiorecord.hostingradio.ru/rr_main96.aacp",
+            category = RadioCategory.ELECTRONIC,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFFFDB4D),
+        ),
+        RadioStation(
+            id = "radio_dfm",
+            name = "DFM",
+            subtitle = "Движение, хиты и драйв",
+            streamUrl = "https://dfm.hostingradio.ru/dfm96.aacp",
+            category = RadioCategory.POP,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFFF6B35),
+        ),
+        RadioStation(
+            id = "radio_hit_fm",
+            name = "Хит FM",
+            subtitle = "Лучшая музыка сейчас",
+            streamUrl = "https://hitfm.hostingradio.ru/hitfm96.aacp",
+            category = RadioCategory.POP,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFF36CFC9),
+        ),
+        RadioStation(
+            id = "radio_rusradio",
+            name = "Русское Радио",
+            subtitle = "Русские хиты 24/7",
+            streamUrl = "https://rusradio.hostingradio.ru/rusradio96.aacp",
+            category = RadioCategory.RUSSIAN,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFFF7A45),
+        ),
+        RadioStation(
+            id = "radio_dorognoe",
+            name = "Дорожное радио",
+            subtitle = "В дорогу с любимыми песнями",
+            streamUrl = "https://dorognoe.hostingradio.ru:8000/dorognoe",
+            category = RadioCategory.RUSSIAN,
+            bitrateLabel = "MP3 • 128 kbps",
+            accentColor = Color(0xFF52C41A),
+        ),
+        RadioStation(
+            id = "radio_record_phonk",
+            name = "Record Phonk",
+            subtitle = "Тёмный фонк и бас",
+            streamUrl = "https://radiorecord.hostingradio.ru/phonk96.aacp",
+            category = RadioCategory.PHONK,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFF9254DE),
+        ),
+        RadioStation(
+            id = "radio_record_synth",
+            name = "Record Synthwave",
+            subtitle = "Неон, ретро и ночной драйв",
+            streamUrl = "https://radiorecord.hostingradio.ru/synth96.aacp",
+            category = RadioCategory.ELECTRONIC,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFF759AB),
+        ),
+        RadioStation(
+            id = "radio_record_lofi",
+            name = "Record Lo-Fi",
+            subtitle = "Тёплый бит для учёбы и работы",
+            streamUrl = "https://radiorecord.hostingradio.ru/lofi96.aacp",
+            category = RadioCategory.CHILL,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFF73D13D),
+        ),
+        RadioStation(
+            id = "radio_record_chill",
+            name = "Record Chill",
+            subtitle = "Лёгкий чиллаут и лаундж",
+            streamUrl = "https://radiorecord.hostingradio.ru/chil96.aacp",
+            category = RadioCategory.CHILL,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFF40A9FF),
+        ),
+        RadioStation(
+            id = "radio_record_ambient",
+            name = "Record Ambient",
+            subtitle = "Космос, фокус и тишина",
+            streamUrl = "https://radiorecord.hostingradio.ru/ambient96.aacp",
+            category = RadioCategory.CHILL,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFF597EF7),
+        ),
+        RadioStation(
+            id = "radio_record_deep",
+            name = "Record Deep",
+            subtitle = "Глубокий хаус и грув",
+            streamUrl = "https://radiorecord.hostingradio.ru/deep96.aacp",
+            category = RadioCategory.ELECTRONIC,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFF13C2C2),
+        ),
+        RadioStation(
+            id = "radio_record_trap",
+            name = "Record Trap",
+            subtitle = "Плотный трэп и хип-хоп",
+            streamUrl = "https://radiorecord.hostingradio.ru/trap96.aacp",
+            category = RadioCategory.PHONK,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFFA8C16),
+        ),
+        RadioStation(
+            id = "radio_record_rap",
+            name = "Record Rap",
+            subtitle = "Классика и новый рэп",
+            streamUrl = "https://radiorecord.hostingradio.ru/rap96.aacp",
+            category = RadioCategory.PHONK,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFFFC53D),
+        ),
+        RadioStation(
+            id = "radio_record_rock",
+            name = "Record Rock",
+            subtitle = "Гитары, энергия и классика рока",
+            streamUrl = "https://radiorecord.hostingradio.ru/rock96.aacp",
+            category = RadioCategory.ROCK,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFF5222D),
+        ),
+        RadioStation(
+            id = "radio_record_tm",
+            name = "Trancemission",
+            subtitle = "Эйфория и мелодичный транс",
+            streamUrl = "https://radiorecord.hostingradio.ru/tm96.aacp",
+            category = RadioCategory.ELECTRONIC,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFF2F54EB),
+        ),
+        RadioStation(
+            id = "radio_record_rmx",
+            name = "Record Remix",
+            subtitle = "Свежие ремиксы популярных треков",
+            streamUrl = "https://radiorecord.hostingradio.ru/rmx96.aacp",
+            category = RadioCategory.POP,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFEB2F96),
+        ),
+        RadioStation(
+            id = "radio_record_rus",
+            name = "Russian Mix",
+            subtitle = "Русские танцевальные хиты",
+            streamUrl = "https://radiorecord.hostingradio.ru/rus96.aacp",
+            category = RadioCategory.RUSSIAN,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFFF85C0),
+        ),
+        RadioStation(
+            id = "radio_record_sd90",
+            name = "Супердискотека 90-х",
+            subtitle = "Легенды 90-х и ностальгия",
+            streamUrl = "https://radiorecord.hostingradio.ru/sd9096.aacp",
+            category = RadioCategory.RETRO,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFFFA940),
+        ),
+        RadioStation(
+            id = "radio_record_gold",
+            name = "Record Gold",
+            subtitle = "Золотая коллекция хитов",
+            streamUrl = "https://radiorecord.hostingradio.ru/gold96.aacp",
+            category = RadioCategory.RETRO,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFFFADB14),
+        ),
+        RadioStation(
+            id = "radio_record_megamix",
+            name = "Record Megamix",
+            subtitle = "Нон-стоп микс без пауз",
+            streamUrl = "https://radiorecord.hostingradio.ru/mix96.aacp",
+            category = RadioCategory.ELECTRONIC,
+            bitrateLabel = "AAC • 96 kbps",
+            accentColor = Color(0xFF5CDBD3),
+        ),
+    )
+
+    fun toTrack(station: RadioStation): Track {
+        val id = OnlineTrackIdGenerator.deterministicNegativeId("vybe_radio_${station.id}")
+        val format = if (station.bitrateLabel.startsWith("MP3", ignoreCase = true)) "MP3" else "AAC"
+        return Track(
+            id = id,
+            title = station.name,
+            artist = "Прямой эфир • ${station.category.label}",
+            album = station.subtitle,
+            albumId = id,
+            durationMs = 0L,
+            contentUri = station.streamUrl,
+            albumArtUri = station.artworkUrl,
+            filePath = "",
+            folderName = "Радио",
+            folderPath = "",
+            genre = station.category.label,
+            sizeBytes = 0L,
+            format = format,
+            dateAddedSec = 0L,
+            isOnline = true,
+            sourceId = "radio",
+            sourceTrackId = station.id,
+            sourceName = "Радио",
+            streamUrl = station.streamUrl,
+            downloadUrl = null,
+            isDownloadable = false,
+            isPreview = false,
+            playbackAvailability = PlaybackAvailability.FULL_STREAM_ONLY,
+            onlineArtUrl = station.artworkUrl,
+            licenseInfo = station.bitrateLabel,
+            isFullTrack = true,
+            localOfflineUri = null,
+            isLive = true,
+        )
+    }
+
+    fun filterByCategory(category: RadioCategory): List<RadioStation> =
+        if (category == RadioCategory.ALL) stations else stations.filter { it.category == category }
+}

@@ -154,25 +154,19 @@ fun TrackListItem(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val formatText = remember(track.isOnline, track.sourceName, track.format, track.isDownloadable) {
+                    val formatText = remember(track.isLive, track.isOnline, track.format) {
                         when {
-                            track.isOnline && track.sourceName.contains("Hitmos", ignoreCase = true) ->
-                                track.format.ifBlank { "MP3" }
-                            track.isOnline && track.isDownloadable -> "CC • ${track.format}"
-                            else -> track.format
+                            track.isLive -> "ЭФИР"
+                            else -> track.format.ifBlank { "MP3" }
                         }
                     }
                     FormatPill(text = formatText)
-                    val subtitle = remember(track.artist, track.durationMs, track.isOnline, track.sourceName) {
+                    val subtitle = remember(track.artist, track.durationMs, track.isLive) {
                         buildString {
                             append(track.artist)
-                            if (track.durationMs > 0L) {
+                            if (!track.isLive && track.durationMs > 0L) {
                                 append(" • ")
                                 append(Formatters.formatDuration(track.durationMs))
-                            }
-                            if (track.isOnline) {
-                                append(" • ")
-                                append(track.sourceName)
                             }
                         }
                     }

@@ -38,12 +38,13 @@ data class Track(
     val licenseInfo: String? = null,
     val isFullTrack: Boolean = true,
     val localOfflineUri: String? = null,
+    val isLive: Boolean = false,
 )
 
 enum class PlaybackAvailability(val label: String) {
     FULL_STREAM_AND_DOWNLOAD("Полный трек + загрузка"),
     FULL_STREAM_ONLY("Полный трек (поток)"),
-    PREVIEW_ONLY("Только Preview"),
+    PREVIEW_ONLY("Фрагмент"),
     UNAVAILABLE("Недоступно"),
 }
 
@@ -57,27 +58,27 @@ enum class OnlineEntityType(val label: String) {
 enum class OnlineErrorType(val title: String, val defaultMessage: String) {
     SOURCE_UNAVAILABLE(
         title = "Источник недоступен",
-        defaultMessage = "Онлайн-источник временно не отвечает или нет подключения к сети.",
+        defaultMessage = "Онлайн-каталог временно не отвечает или нет подключения к сети.",
     ),
     SEARCH_ERROR(
         title = "Ошибка поиска",
-        defaultMessage = "Не удалось выполнить поисковый запрос к источнику.",
+        defaultMessage = "Не удалось выполнить поисковый запрос к каталогу.",
     ),
     PARSE_ERROR(
         title = "Ошибка разбора ответа",
-        defaultMessage = "Источник вернул неожиданный формат данных.",
+        defaultMessage = "Каталог вернул неожиданный формат данных.",
     ),
     TRACK_NOT_FOUND(
         title = "Композиция не найдена",
         defaultMessage = "По вашему запросу композиции не найдены.",
     ),
     FULL_VERSION_UNAVAILABLE(
-        title = "Полная версия недоступна",
-        defaultMessage = "Кандидаты найдены, но их полные аудиопотоки сейчас недоступны.",
+        title = "Трек недоступен",
+        defaultMessage = "Аудиопотоки по этому запросу сейчас недоступны.",
     ),
     PREVIEW_ONLY_SOURCE(
-        title = "Источник разрешает только Preview",
-        defaultMessage = "Найденный источник отдаёт только короткие 15–30с фрагменты. Полное воспроизведение недоступно.",
+        title = "Недоступный формат",
+        defaultMessage = "Для этого трека сейчас нет доступного аудиопотока.",
     ),
     PLAYBACK_ERROR(
         title = "Ошибка воспроизведения",
@@ -86,11 +87,8 @@ enum class OnlineErrorType(val title: String, val defaultMessage: String) {
 }
 
 enum class OnlineSourceType(val key: String, val displayName: String, val priority: Int) {
-    HITMOS("hitmos", "Hitmos.fm", 1),
-    AUDIUS("audius", "Audius", 2),
-    SOUNDCLOUD("soundcloud", "SoundCloud", 2),
-    JAMENDO("jamendo", "Jamendo", 2),
-    ARCHIVE("archive", "Internet Archive (CC)", 2);
+    HITMOS("hitmos", "Каталог", 1),
+    LMUSIC("lmusic", "LMusic", 2);
 
     companion object {
         fun fromKey(key: String?): OnlineSourceType =
@@ -296,12 +294,13 @@ data class PlaylistWithTracks(
 )
 
 enum class ThemeMode(val key: String, val label: String) {
+    AMOLED("amoled", "AMOLED"),
     DARK("dark", "Тёмная"),
     LIGHT("light", "Светлая"),
     SYSTEM("system", "Системная");
 
     companion object {
-        fun fromKey(key: String?): ThemeMode = entries.firstOrNull { it.key == key } ?: DARK
+        fun fromKey(key: String?): ThemeMode = entries.firstOrNull { it.key == key } ?: AMOLED
     }
 }
 
@@ -312,7 +311,19 @@ enum class AccentPreset(
     val lightPrimary: Color,
     val darkContainer: Color,
     val lightContainer: Color,
+    val onPrimaryDark: Color = Color.White,
+    val onPrimaryLight: Color = Color.White,
 ) {
+    YANDEX_GOLD(
+        key = "yandex_gold",
+        label = "Яндекс Золото",
+        darkPrimary = Color(0xFFFFDB4D),
+        lightPrimary = Color(0xFFD99E00),
+        darkContainer = Color(0xFF3A3110),
+        lightContainer = Color(0xFFFFF2B8),
+        onPrimaryDark = Color(0xFF000000),
+        onPrimaryLight = Color(0xFF000000),
+    ),
     ELECTRIC_BLUE(
         key = "electric_blue",
         label = "Электрический синий",
@@ -328,6 +339,7 @@ enum class AccentPreset(
         lightPrimary = Color(0xFF008CA8),
         darkContainer = Color(0xFF103540),
         lightContainer = Color(0xFFD2F3FA),
+        onPrimaryDark = Color(0xFF00141A),
     ),
     COBALT_INDIGO(
         key = "cobalt_indigo",
@@ -344,6 +356,7 @@ enum class AccentPreset(
         lightPrimary = Color(0xFF159963),
         darkContainer = Color(0xFF12382A),
         lightContainer = Color(0xFFD4F5E6),
+        onPrimaryDark = Color(0xFF001C10),
     ),
     AMBER(
         key = "amber",
@@ -352,6 +365,7 @@ enum class AccentPreset(
         lightPrimary = Color(0xFFC97D0C),
         darkContainer = Color(0xFF3E2D12),
         lightContainer = Color(0xFFFFECC9),
+        onPrimaryDark = Color(0xFF1A1000),
     ),
     CRIMSON(
         key = "crimson",
@@ -364,7 +378,7 @@ enum class AccentPreset(
 
     companion object {
         fun fromKey(key: String?): AccentPreset =
-            entries.firstOrNull { it.key == key } ?: ELECTRIC_BLUE
+            entries.firstOrNull { it.key == key } ?: YANDEX_GOLD
     }
 }
 
@@ -451,6 +465,7 @@ data class PlaybackUiState(
     val volume: Float = 1f,
     val playbackSpeed: Float = 1f,
     val preservePitch: Boolean = true,
+    val isLive: Boolean = false,
 )
 
 @Immutable
@@ -551,4 +566,27 @@ data class WaveUiState(
     val statusNote: String = "Персональный поток под ваш вкус",
     val blockedArtists: Set<String> = emptySet(),
     val likedFeedbackCount: Int = 0,
+)
+
+enum class RadioCategory(val key: String, val label: String) {
+    ALL("all", "Все"),
+    POP("pop", "Поп"),
+    ELECTRONIC("electronic", "Электроника"),
+    PHONK("phonk", "Фонк и рэп"),
+    CHILL("chill", "Чилл и Lo-Fi"),
+    ROCK("rock", "Рок"),
+    RUSSIAN("russian", "Русское"),
+    RETRO("retro", "Ретро"),
+}
+
+@Immutable
+data class RadioStation(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val streamUrl: String,
+    val category: RadioCategory,
+    val bitrateLabel: String = "MP3 • 128 kbps",
+    val artworkUrl: String? = null,
+    val accentColor: Color = Color(0xFFFFDB4D),
 )

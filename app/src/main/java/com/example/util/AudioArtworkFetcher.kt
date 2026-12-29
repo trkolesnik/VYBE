@@ -202,7 +202,12 @@ class AudioArtworkFetcher(
         if (!remoteUrl.isNullOrBlank()) {
             val remoteBytes = com.example.data.online.VybeNetworkClient.getBytes(
                 url = remoteUrl,
-                referer = if (remoteUrl.contains("hitmos.fm", ignoreCase = true)) "https://hitmos.fm/" else null,
+                referer = when {
+                    remoteUrl.contains("lmusic.kz", ignoreCase = true) ||
+                        remoteUrl.contains("rs-cont.ru", ignoreCase = true) -> "https://lmusic.kz/"
+                    remoteUrl.contains("hitmos.fm", ignoreCase = true) -> "https://hitmos.fm/"
+                    else -> null
+                },
             )
             if (remoteBytes != null) {
                 decodeSampledBitmap(remoteBytes, maxDim)?.let { remoteBitmap ->

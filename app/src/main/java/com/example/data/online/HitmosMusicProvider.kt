@@ -59,7 +59,7 @@ class HitmosMusicProvider private constructor(
     )
 
     override val sourceType: OnlineSourceType = OnlineSourceType.HITMOS
-    override val displayName: String = "Hitmos.fm"
+    override val displayName: String = "Каталог"
 
     companion object {
         val MIRROR_HOSTS = listOf(
@@ -386,8 +386,10 @@ class HitmosMusicProvider private constructor(
                     durationMs = payload.durationMs,
                     foundTracksCount = parsed.size,
                     availableFullStreamsCount = parsed.size,
-                    message = "Треки исполнителя Hitmos.fm",
+                    message = "Треки исполнителя",
                 )
+                val strictParsed = parsed.filter { StrictFullTrackFilter.isTrackByArtist(it, path) }
+                if (strictParsed.isNotEmpty()) return strictParsed.take(limit)
                 if (parsed.isNotEmpty()) return parsed.take(limit)
             }
         }
@@ -421,7 +423,14 @@ class HitmosMusicProvider private constructor(
                     onlyPrimaryList = true,
                 )
                 val strictTracks = rawTracks.filter { StrictFullTrackFilter.isTrackByArtist(it, artist.name) }
-                val tracks = if (strictTracks.isNotEmpty()) strictTracks else rawTracks
+                val tracks = if (strictTracks.isNotEmpty()) {
+                    strictTracks
+                } else {
+                    rawTracks.filter { t ->
+                        val normA = StrictFullTrackFilter.normalizeForCompare(t.artist)
+                        normA.isNotBlank() && targetNorm.isNotBlank() && (normA == targetNorm || normA.contains(targetNorm) || targetNorm.contains(normA))
+                    }
+                }
                 val pageAlbums = parseAlbumsFromHtml(payload.body, origin)
                 val derivedAlbums = tracks
                     .filter { !it.album.equals("Сингл", ignoreCase = true) }
@@ -584,7 +593,7 @@ class HitmosMusicProvider private constructor(
                     durationMs = payload.durationMs,
                     foundTracksCount = parsed.size,
                     availableFullStreamsCount = parsed.size,
-                    message = "Треки подборки Hitmos.fm",
+                    message = "Треки подборки",
                 )
                 if (parsed.isNotEmpty()) return parsed
             }
@@ -898,7 +907,7 @@ class HitmosMusicProvider private constructor(
                 contentUri = streamUrl,
                 albumArtUri = artUrl,
                 filePath = "",
-                folderName = "Онлайн • Hitmos.fm",
+                folderName = "Онлайн",
                 folderPath = "",
                 genre = null,
                 sizeBytes = 0L,
@@ -907,7 +916,7 @@ class HitmosMusicProvider private constructor(
                 isOnline = true,
                 sourceId = sourceType.key,
                 sourceTrackId = rawId,
-                sourceName = "Hitmos.fm",
+                sourceName = "Каталог",
                 streamUrl = streamUrl,
                 downloadUrl = finalDownloadUrl,
                 isDownloadable = true,
@@ -915,7 +924,7 @@ class HitmosMusicProvider private constructor(
                 isFullTrack = true,
                 playbackAvailability = PlaybackAvailability.FULL_STREAM_AND_DOWNLOAD,
                 onlineArtUrl = artUrl,
-                licenseInfo = "Открытый каталог Hitmos.fm • Полный трек",
+                licenseInfo = "Полный трек",
             ),
         )
     }
@@ -958,7 +967,7 @@ class HitmosMusicProvider private constructor(
             OnlineAlbumItem(
                 id = "hitmos_path:${card.path}",
                 title = card.title,
-                artist = card.subtitle?.takeIf { it.isNotBlank() } ?: "Hitmos.fm",
+                artist = card.subtitle?.takeIf { it.isNotBlank() } ?: "Исполнитель",
                 artworkUrl = card.imageUrl,
                 sourceId = sourceType.key,
                 sourceName = displayName,
@@ -980,7 +989,7 @@ class HitmosMusicProvider private constructor(
             OnlinePlaylistItem(
                 id = "hitmos_path:${card.path}",
                 title = card.title,
-                creator = card.subtitle?.takeIf { it.isNotBlank() } ?: "Hitmos.fm",
+                creator = card.subtitle?.takeIf { it.isNotBlank() } ?: "Редакция",
                 artworkUrl = card.imageUrl,
                 sourceId = sourceType.key,
                 sourceName = displayName,
@@ -1122,7 +1131,7 @@ class HitmosMusicProvider private constructor(
             if (inner.length < 2 || path.isBlank()) continue
             val parts = inner.split("—", " - ", limit = 2).map { it.trim() }.filter { it.isNotEmpty() }
             val title = if (parts.size == 2) parts[1] else inner
-            val artist = if (parts.size == 2) parts[0] else "Hitmos.fm"
+            val artist = if (parts.size == 2) parts[0] else "Исполнитель"
             val key = "${title.lowercase()}|${artist.lowercase()}"
             if (!results.containsKey(key)) {
                 results[key] = OnlineAlbumItem(
@@ -1193,7 +1202,7 @@ class HitmosMusicProvider private constructor(
                 results[key] = OnlinePlaylistItem(
                     id = "hitmos_path:$path",
                     title = title,
-                    creator = "Hitmos.fm",
+                    creator = "Редакция",
                     artworkUrl = null,
                     sourceId = sourceType.key,
                     sourceName = displayName,
@@ -1314,7 +1323,7 @@ class HitmosMusicProvider private constructor(
                 contentUri = streamUrl,
                 albumArtUri = artUrl,
                 filePath = "",
-                folderName = "Онлайн • Hitmos.fm",
+                folderName = "Онлайн",
                 folderPath = "",
                 genre = null,
                 sizeBytes = 0L,
@@ -1323,7 +1332,7 @@ class HitmosMusicProvider private constructor(
                 isOnline = true,
                 sourceId = sourceType.key,
                 sourceTrackId = rawSourceTrackId,
-                sourceName = "Hitmos.fm",
+                sourceName = "Каталог",
                 streamUrl = streamUrl,
                 downloadUrl = finalDownloadUrl,
                 isDownloadable = true,
@@ -1331,7 +1340,7 @@ class HitmosMusicProvider private constructor(
                 isFullTrack = true,
                 playbackAvailability = PlaybackAvailability.FULL_STREAM_AND_DOWNLOAD,
                 onlineArtUrl = artUrl,
-                licenseInfo = "Открытый каталог Hitmos.fm • Полный трек",
+                licenseInfo = "Полный трек",
             ),
         )
     }

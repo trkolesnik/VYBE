@@ -35,47 +35,57 @@ fun VybeTheme(
     animationsEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val isAmoled = themeMode == ThemeMode.AMOLED
     val darkTheme = when (themeMode) {
+        ThemeMode.AMOLED -> true
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
 
     val colorScheme = if (darkTheme) {
+        val bg = if (isAmoled) AmoledBg else GraphiteBg
+        val surface = if (isAmoled) AmoledSurface else GraphiteSurface
+        val surfaceLow = if (isAmoled) AmoledSurfaceLow else GraphiteSurfaceLow
+        val surfaceContainer = if (isAmoled) AmoledSurfaceContainer else GraphiteSurfaceContainer
+        val surfaceHigh = if (isAmoled) AmoledSurfaceHigh else GraphiteSurfaceHigh
+        val surfaceHighest = if (isAmoled) AmoledSurfaceHighest else GraphiteSurfaceHighest
+        val outline = if (isAmoled) AmoledOutline else GraphiteOutline
+        val divider = if (isAmoled) AmoledDivider else GraphiteDivider
         darkColorScheme(
             primary = accentPreset.darkPrimary,
-            onPrimary = Color.White,
+            onPrimary = accentPreset.onPrimaryDark,
             primaryContainer = accentPreset.darkContainer,
-            onPrimaryContainer = Color(0xFFE6EEFF),
+            onPrimaryContainer = TextPrimaryDark,
             secondary = accentPreset.darkPrimary.copy(alpha = 0.85f),
-            onSecondary = Color.White,
-            secondaryContainer = GraphiteSurfaceHigh,
+            onSecondary = accentPreset.onPrimaryDark,
+            secondaryContainer = surfaceHigh,
             onSecondaryContainer = TextPrimaryDark,
             tertiary = accentPreset.darkPrimary,
-            background = GraphiteBg,
+            background = bg,
             onBackground = TextPrimaryDark,
-            surface = GraphiteSurface,
+            surface = surface,
             onSurface = TextPrimaryDark,
-            surfaceVariant = GraphiteSurfaceContainer,
+            surfaceVariant = surfaceContainer,
             onSurfaceVariant = TextSecondaryDark,
-            surfaceContainerLowest = GraphiteBg,
-            surfaceContainerLow = GraphiteSurfaceLow,
-            surfaceContainer = GraphiteSurfaceContainer,
-            surfaceContainerHigh = GraphiteSurfaceHigh,
-            surfaceContainerHighest = GraphiteSurfaceHighest,
-            outline = GraphiteOutline,
-            outlineVariant = GraphiteDivider,
+            surfaceContainerLowest = bg,
+            surfaceContainerLow = surfaceLow,
+            surfaceContainer = surfaceContainer,
+            surfaceContainerHigh = surfaceHigh,
+            surfaceContainerHighest = surfaceHighest,
+            outline = outline,
+            outlineVariant = divider,
             error = ErrorDark,
             onError = Color.White,
         )
     } else {
         lightColorScheme(
             primary = accentPreset.lightPrimary,
-            onPrimary = Color.White,
+            onPrimary = accentPreset.onPrimaryLight,
             primaryContainer = accentPreset.lightContainer,
             onPrimaryContainer = Color(0xFF0A1D3D),
             secondary = accentPreset.lightPrimary,
-            onSecondary = Color.White,
+            onSecondary = accentPreset.onPrimaryLight,
             secondaryContainer = StudioLightSurfaceContainer,
             onSecondaryContainer = TextPrimaryLight,
             tertiary = accentPreset.lightPrimary,

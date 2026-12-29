@@ -23,8 +23,8 @@ import kotlinx.coroutines.flow.map
 private val Context.vybeDataStore: DataStore<Preferences> by preferencesDataStore(name = "vybe_settings")
 
 data class UserSettings(
-    val themeMode: ThemeMode = ThemeMode.DARK,
-    val accentPreset: AccentPreset = AccentPreset.ELECTRIC_BLUE,
+    val themeMode: ThemeMode = ThemeMode.AMOLED,
+    val accentPreset: AccentPreset = AccentPreset.YANDEX_GOLD,
     val animationsEnabled: Boolean = true,
     val endOfQueueAction: EndOfQueueAction = EndOfQueueAction.REPEAT_ALL,
     val autoPlayNext: Boolean = true,

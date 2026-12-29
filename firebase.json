@@ -1,0 +1,14 @@
+{
+  "firestore": {
+    "database": "ai-studio-android-vybe-59f58b64-fa6d-4530-ba6e-5157ec6f0205",
+    "rules": "firestore.rules"
+  },
+  "emulators": {
+    "firestore": {
+      "port": 8085
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}

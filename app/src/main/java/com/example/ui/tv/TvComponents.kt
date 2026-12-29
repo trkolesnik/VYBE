@@ -289,17 +289,13 @@ fun TvFocusableTrackRow(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FormatPill(text = track.format.ifBlank { "MP3" })
-                    val subtitleText = remember(track.artist, track.durationMs, track.isOnline, track.sourceName) {
+                    FormatPill(text = if (track.isLive) "ЭФИР" else track.format.ifBlank { "MP3" })
+                    val subtitleText = remember(track.artist, track.durationMs, track.isLive) {
                         buildString {
                             append(track.artist)
-                            if (track.durationMs > 0L) {
+                            if (!track.isLive && track.durationMs > 0L) {
                                 append(" • ")
                                 append(Formatters.formatDuration(track.durationMs))
-                            }
-                            if (track.isOnline && track.sourceName.isNotBlank()) {
-                                append(" • ")
-                                append(track.sourceName)
                             }
                         }
                     }
@@ -490,6 +486,8 @@ fun TvNavigationSidebar(
                         TvSidebarMiniProgress(
                             progressFlow = progressFlow,
                             fallbackDurationMs = currentTrack.durationMs,
+                            isLive = currentTrack.isLive,
+                            isPlaying = isPlaying,
                         )
                     }
                 }
@@ -502,7 +500,21 @@ fun TvNavigationSidebar(
 private fun TvSidebarMiniProgress(
     progressFlow: StateFlow<PlaybackProgressState>,
     fallbackDurationMs: Long,
+    isLive: Boolean = false,
+    isPlaying: Boolean = false,
 ) {
+    if (isLive) {
+        LinearProgressIndicator(
+            progress = { if (isPlaying) 1f else 0.35f },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.dp)
+                .clip(TvProgressShape),
+            color = MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.outlineVariant,
+        )
+        return
+    }
     val progressState by progressFlow.collectAsStateWithLifecycle()
     val duration = progressState.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
     val progress = if (duration > 0L) {

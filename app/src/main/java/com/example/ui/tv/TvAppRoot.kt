@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -78,17 +80,21 @@ import com.example.domain.model.MoodCollection
 import com.example.domain.model.OnlineAlbumItem
 import com.example.domain.model.OnlineCatalogFilter
 import com.example.domain.model.PlaylistWithTracks
+import com.example.domain.model.RadioCategory
+import com.example.domain.model.RadioStation
 import com.example.domain.model.SearchScope
 import com.example.domain.model.Track
 import com.example.domain.model.WaveMood
 import com.example.ui.VybeViewModel
 import com.example.ui.artist.ArtistProfileScreen
+import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.EmptyStatePanel
 import com.example.ui.components.FormatPill
 import com.example.ui.components.PlaylistCoverArtwork
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SleepTimerDialog
 import com.example.ui.components.TrackArtwork
+import com.example.ui.components.TrackDetailsDialog
 import com.example.ui.details.AlbumDetailScreen
 import com.example.ui.equalizer.EqualizerScreen
 import com.example.ui.library.LibraryCategory
@@ -118,6 +124,8 @@ fun TvAppRoot(
     var detailOverlay by remember { mutableStateOf<TvDetailOverlay?>(null) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
+    var trackForPlaylistDialog by remember { mutableStateOf<Track?>(null) }
+    var trackForDetailsDialog by remember { mutableStateOf<Track?>(null) }
 
     val permissionsToRequest = remember {
         buildList {
@@ -165,6 +173,24 @@ fun TvAppRoot(
         TvDiagnosticsHost(
             viewModel = viewModel,
             onDismiss = { showDiagnosticsSheet = false },
+        )
+    }
+
+    trackForPlaylistDialog?.let { target ->
+        val playlists by viewModel.playlists.collectAsStateWithLifecycle()
+        AddToPlaylistDialog(
+            track = target,
+            playlists = playlists,
+            onSelectPlaylist = { plId -> viewModel.addTrackToPlaylist(plId, target) },
+            onCreateNewPlaylist = { name -> viewModel.createPlaylist(name, initialTrack = target) },
+            onDismiss = { trackForPlaylistDialog = null },
+        )
+    }
+
+    trackForDetailsDialog?.let { target ->
+        TrackDetailsDialog(
+            track = target,
+            onDismiss = { trackForDetailsDialog = null },
         )
     }
 
@@ -237,12 +263,16 @@ fun TvAppRoot(
                         album = overlay.album,
                         onBack = { detailOverlay = null },
                         onOpenArtist = { artistName -> openArtistUnified(artistName, "local") },
+                        onAddToPlaylist = { trackForPlaylistDialog = it },
+                        onShowDetails = { trackForDetailsDialog = it },
                     )
 
                     is TvDetailOverlay.Playlist -> TvPlaylistDetailHost(
                         viewModel = viewModel,
                         playlistId = overlay.playlistId,
                         onBack = { detailOverlay = null },
+                        onAddToOtherPlaylist = { trackForPlaylistDialog = it },
+                        onShowDetails = { trackForDetailsDialog = it },
                     )
 
                     TvDetailOverlay.ArtistProfile -> TvArtistProfileHost(
@@ -257,6 +287,8 @@ fun TvAppRoot(
                         onOpenArtist = { name, srcId, artId, artUrl ->
                             openArtistUnified(name, srcId, artId, artUrl)
                         },
+                        onAddToPlaylist = { trackForPlaylistDialog = it },
+                        onShowDetails = { trackForDetailsDialog = it },
                     )
 
                     TvDetailOverlay.Equalizer -> TvEqualizerHost(
@@ -404,6 +436,8 @@ private fun TvAlbumDetailHost(
     album: AlbumGroup,
     onBack: () -> Unit,
     onOpenArtist: (String) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onShowDetails: (Track) -> Unit,
 ) {
     val activeTrackState by remember(viewModel) {
         viewModel.playbackState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
@@ -421,8 +455,8 @@ private fun TvAlbumDetailHost(
         onToggleFavorite = { viewModel.toggleFavorite(it) },
         onPlayNext = { viewModel.playback.playNextInQueue(it) },
         onAddToQueue = { viewModel.playback.addToQueue(it) },
-        onAddToPlaylist = {},
-        onShowDetails = {},
+        onAddToPlaylist = onAddToPlaylist,
+        onShowDetails = onShowDetails,
     )
 }
 
@@ -431,6 +465,8 @@ private fun TvPlaylistDetailHost(
     viewModel: VybeViewModel,
     playlistId: Long,
     onBack: () -> Unit,
+    onAddToOtherPlaylist: (Track) -> Unit,
+    onShowDetails: (Track) -> Unit,
 ) {
     val playlist by remember(viewModel, playlistId) {
         viewModel.playlists.map { list -> list.firstOrNull { it.id == playlistId } }.distinctUntilChanged()
@@ -470,8 +506,8 @@ private fun TvPlaylistDetailHost(
             onToggleFavorite = { viewModel.toggleFavorite(it) },
             onPlayNext = { viewModel.playback.playNextInQueue(it) },
             onAddToQueue = { viewModel.playback.addToQueue(it) },
-            onAddToOtherPlaylist = {},
-            onShowDetails = {},
+            onAddToOtherPlaylist = onAddToOtherPlaylist,
+            onShowDetails = onShowDetails,
         )
     }
 }
@@ -483,6 +519,8 @@ private fun TvArtistProfileHost(
     onOpenLocalAlbum: (AlbumGroup) -> Unit,
     onOpenOnlineAlbum: (OnlineAlbumItem) -> Unit,
     onOpenArtist: (String, String, String, String?) -> Unit,
+    onAddToPlaylist: (Track) -> Unit,
+    onShowDetails: (Track) -> Unit,
 ) {
     val artistProfileState by viewModel.artistProfileState.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
@@ -510,8 +548,8 @@ private fun TvArtistProfileHost(
         onToggleFavorite = { viewModel.toggleFavorite(it) },
         onPlayNext = { viewModel.playback.playNextInQueue(it) },
         onAddToQueue = { viewModel.playback.addToQueue(it) },
-        onAddToPlaylist = {},
-        onShowDetails = {},
+        onAddToPlaylist = onAddToPlaylist,
+        onShowDetails = onShowDetails,
         onDownloadTrack = { viewModel.downloadTrack(it) },
     )
 }
@@ -568,6 +606,7 @@ private fun TvHomeHost(
         recentlyPlayed = recentlyPlayed,
         personalRecommendations = personalRecommendations,
         trendingOnlineTracks = trendingOnlineTracks,
+        radioStations = viewModel.allRadioStations,
         moodCollections = moodCollections,
         newOnlineAlbums = newOnlineAlbums,
         playlists = playlists,
@@ -582,6 +621,7 @@ private fun TvHomeHost(
         onPlayWave = { viewModel.startMyWave(null) },
         onSelectWaveMood = { viewModel.selectWaveMood(it) },
         onPlayTracks = { list, idx, ctx -> viewModel.playTracks(list, idx, false, ctx) },
+        onPlayRadioStation = { station -> viewModel.playRadioStation(station, RadioCategory.ALL) },
         onPlayMoodCollection = { col ->
             if (col.tracks.isNotEmpty()) {
                 viewModel.playTracks(col.tracks, 0, false, "Подборка • ${col.title}")
@@ -719,7 +759,7 @@ private fun TvPlayerHost(
         onCycleRepeat = { viewModel.playback.cycleRepeatMode() },
         onToggleFavorite = { viewModel.toggleFavorite(it) },
         onOpenArtist = { trk ->
-            val src = if (trk.isOnline) trk.sourceId.ifBlank { "hitmos" } else "local"
+            val src = if (trk.isOnline) trk.sourceId.ifBlank { "online" } else "local"
             val primaryArtist = TrackPersistenceMapper.primaryArtistName(trk.artist)
             onOpenArtist(primaryArtist, src, trk.onlineArtUrl ?: trk.albumArtUri)
         },
@@ -753,6 +793,8 @@ private fun TvSettingsHost(
     val sleepTimerRemainingMs by remember(viewModel) {
         viewModel.progressState.map { it.sleepTimerRemainingMs }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
+    val accountState by viewModel.accountState.collectAsStateWithLifecycle()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     SettingsScreen(
         settings = settings,
@@ -782,6 +824,10 @@ private fun TvSettingsHost(
         onOpenDiagnostics = onOpenDiagnostics,
         onSetPlaybackSpeed = { viewModel.setPlaybackSpeed(it) },
         onSetPreservePitch = { viewModel.setPreservePitch(it) },
+        accountState = accountState,
+        onAccountSignInClick = { viewModel.signInWithGoogle(context) },
+        onAccountSyncClick = { viewModel.syncCloudNow() },
+        onAccountSignOutClick = { viewModel.signOut(context) },
         progressFlow = viewModel.progressState,
         modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
     )
@@ -796,6 +842,7 @@ private fun TvHomeContent(
     recentlyPlayed: List<Track>,
     personalRecommendations: List<Track>,
     trendingOnlineTracks: List<Track>,
+    radioStations: List<RadioStation>,
     moodCollections: List<MoodCollection>,
     newOnlineAlbums: List<OnlineAlbumItem>,
     playlists: List<PlaylistWithTracks>,
@@ -810,6 +857,7 @@ private fun TvHomeContent(
     onPlayWave: () -> Unit,
     onSelectWaveMood: (WaveMood) -> Unit,
     onPlayTracks: (List<Track>, Int, String) -> Unit,
+    onPlayRadioStation: (RadioStation) -> Unit,
     onPlayMoodCollection: (MoodCollection) -> Unit,
     onOpenOnlineAlbum: (OnlineAlbumItem) -> Unit,
     onOpenPlaylist: (Long) -> Unit,
@@ -933,6 +981,51 @@ private fun TvHomeContent(
                     currentTrackId = currentTrackId,
                     onPlayAt = { idx -> onPlayTracks(personalRecommendations, idx, "Рекомендуем для вас") },
                 )
+            }
+        }
+
+        if (radioStations.isNotEmpty()) {
+            item(key = "tv_radio", contentType = "tv_shelf") {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionHeader(title = "Радио • Прямой эфир")
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(radioStations.take(12), key = { it.id }, contentType = { "tv_radio_card" }) { station ->
+                            TvFocusableCard(
+                                onClick = { onPlayRadioStation(station) },
+                                modifier = Modifier.width(172.dp),
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .background(station.accentColor.copy(alpha = 0.22f), CircleShape),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Radio,
+                                            contentDescription = station.name,
+                                            tint = station.accentColor,
+                                            modifier = Modifier.size(22.dp),
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Text(
+                                        text = station.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = station.category.label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 

@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Replay10
@@ -209,8 +210,9 @@ fun TvPlayerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    val isLive = playbackState.isLive || track.isLive
                     FormatPill(
-                        text = if (track.isOnline) "${track.format} • ${track.sourceName}" else track.format,
+                        text = if (isLive) "В ЭФИРЕ • ${track.format}" else track.format.ifBlank { "MP3" },
                     )
                     Text(
                         text = playbackState.contextTitle.ifBlank { track.album },
@@ -303,11 +305,45 @@ fun TvPlayerScreen(
                         )
                     }
 
-                    TvProgressBarWithSeekKeys(
-                        progressFlow = progressFlow,
-                        fallbackDurationMs = track.durationMs,
-                        onSeekTo = onSeekTo,
-                    )
+                    if (playbackState.isLive || track.isLive) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = primary.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, primary.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Radio,
+                                    contentDescription = null,
+                                    tint = primary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = if (playbackState.isPlaying) "ПРЯМОЙ ЭФИР" else "ЭФИР НА ПАУЗЕ",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = primary,
+                                )
+                                Spacer(modifier = Modifier.weight(1f))
+                                Text(
+                                    text = track.licenseInfo.orEmpty(),
+                                    style = VybeMonoBody,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    } else {
+                        TvProgressBarWithSeekKeys(
+                            progressFlow = progressFlow,
+                            fallbackDurationMs = track.durationMs,
+                            onSeekTo = onSeekTo,
+                        )
+                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),

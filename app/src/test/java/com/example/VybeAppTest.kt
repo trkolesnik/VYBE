@@ -7,14 +7,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.db.DownloadEntity
 import com.example.data.db.VybeDatabase
 import com.example.data.local.MediaStoreScanner
-import com.example.data.online.ArchiveSearchDoc
 import com.example.data.online.ArtistProfileBundle
-import com.example.data.online.AudiusMusicProvider
 import com.example.data.online.HitmosMusicProvider
 import com.example.data.online.HttpResponsePayload
 import com.example.data.online.HttpStatusException
-import com.example.data.online.InternetArchiveMusicProvider
-import com.example.data.online.JamendoMusicProvider
+import com.example.data.online.LmusicKzMusicProvider
 import com.example.data.online.LrclibClient
 import com.example.data.online.LrclibRecordDto
 import com.example.data.online.MusicSourceProvider
@@ -22,10 +19,10 @@ import com.example.data.online.OkHttpStreamVerifier
 import com.example.data.online.OnlineDiagnosticsLogger
 import com.example.data.online.OnlineMusicRepository
 import com.example.data.online.ProviderSearchBundle
-import com.example.data.online.SoundCloudMusicProvider
 import com.example.data.online.StreamVerificationResult
 import com.example.data.online.StreamVerificationService
 import com.example.data.online.StrictFullTrackFilter
+import com.example.data.radio.RadioCatalog
 import com.example.data.prefs.VybePreferences
 import com.example.data.recommendation.MyWaveEngine
 import com.example.data.repository.LyricsRepository
@@ -369,87 +366,55 @@ class VybeAppTest {
     }
 
     @Test
-    fun `soundcloud official OAuth2 client_credentials enforces playable full tracks and archive excludes FMA`() = runTest {
-        // 1. Unconfigured SoundCloud gracefully returns empty without fake data
-        val unconfiguredSc = SoundCloudMusicProvider(
-            clientIdProvider = { "MY_SOUNDCLOUD_CLIENT_ID" },
-            clientSecretProvider = { "MY_SOUNDCLOUD_CLIENT_SECRET" },
-        )
-        assertTrue(unconfiguredSc.searchBundle("Synth").tracks.isEmpty())
-
-        // 2. Configured SoundCloud exchanges client_credentials token, filters preview/short tracks, resolves http_mp3_128_url
-        val scTracksJson = """
-            {"collection":[
-              {"id":101,"title":"Midnight City Full","duration":245000,"access":"playable","streamable":true,"downloadable":true,"download_url":"https://api.soundcloud.com/tracks/101/download","artwork_url":"https://i1.sndcdn.com/artworks-1-large.jpg","user":{"id":10,"username":"M83 Official"}},
-              {"id":102,"title":"Blocked Snippets Track","duration":180000,"access":"preview","streamable":true,"user":{"id":10,"username":"M83 Official"}},
-              {"id":103,"title":"Too Short Clip","duration":30000,"access":"playable","streamable":true,"user":{"id":10,"username":"M83 Official"}}
-            ]}
+    fun `lmusic provider parses card html, extracts stream and download urls, and rejects short previews`() = runTest {
+        val sampleHtml = """
+            <section class="c-cards">
+              <div class="c-card-mp3" data-mp3_id="12345" data-artist_name="Кино" data-song_name="Спокойная ночь" data-cover_url="/covers/kino.jpg" data-src_url="/api/stream/12345" data-download_url="/api/download/12345">
+                <a href="/artist/kino">Кино</a>
+                <a href="/album/gruppa-krovi"><span>Группа крови</span></a>
+                <div class="c-card-mp3__duration">06:06</div>
+              </div>
+              <div class="c-card-mp3" data-mp3_id="99999" data-artist_name="Teaser" data-song_name="Short Intro" data-src_url="/api/stream/99999">
+                <div class="c-card-mp3__duration">00:29</div>
+              </div>
+            </section>
         """.trimIndent()
-        val scUsersJson = """{"collection":[{"id":10,"username":"M83 Official","avatar_url":"https://i1.sndcdn.com/avatars-1-large.jpg"}]}"""
-        val scPlaylistsJson = """{"collection":[{"id":55,"title":"Night Drive Mix","track_count":12,"user":{"id":10,"username":"Curator"}}]}"""
 
-        var capturedAuthHeader = ""
-        val configuredSc = SoundCloudMusicProvider(
-            clientIdProvider = { "sc_client_id_ok" },
-            clientSecretProvider = { "sc_client_secret_ok" },
-            tokenFetcher = { _, params, headers ->
-                assertEquals("client_credentials", params["grant_type"])
-                capturedAuthHeader = headers["Authorization"].orEmpty()
-                """{"access_token":"sc_token_valid_999","expires_in":3600}"""
-            },
-            apiGetFetcher = { url, headers ->
-                assertEquals("OAuth sc_token_valid_999", headers["Authorization"])
-                when {
-                    url.contains("/tracks/101/streams") ->
-                        """{"http_mp3_128_url":"https://cf-media.sndcdn.com/full_101.mp3","preview_mp3_128_url":"https://cf-media.sndcdn.com/preview_101.mp3"}"""
-                    url.contains("/tracks?") -> scTracksJson
-                    url.contains("/users?") -> scUsersJson
-                    url.contains("/playlists?") -> scPlaylistsJson
-                    else -> """{"collection":[]}"""
-                }
-            },
-        )
-        val scBundle = configuredSc.searchBundle("Midnight")
-        assertTrue(capturedAuthHeader.startsWith("Basic "))
-        assertEquals(1, scBundle.tracks.size)
-        assertEquals(2, scBundle.excludedPreviewCount)
-        assertEquals("Midnight City Full", scBundle.tracks.first().title)
-        assertEquals("SoundCloud", scBundle.tracks.first().sourceName)
-        assertEquals("https://cf-media.sndcdn.com/full_101.mp3", scBundle.tracks.first().streamUrl)
-        assertTrue(scBundle.tracks.first().isFullTrack)
-        assertFalse(scBundle.tracks.first().isPreview)
-        assertEquals(1, scBundle.artists.size)
-        assertEquals(1, scBundle.playlists.size)
+        val provider = LmusicKzMusicProvider { _, _ -> sampleHtml }
+        val bundle = provider.searchBundle("Кино")
 
-        // 3. Internet Archive excludes Free Music Archive docs while keeping valid CC tracks
-        val fmaDoc = ArchiveSearchDoc(
-            identifier = "FreeMusicArchive_sample_01",
-            title = "FMA Song",
-            creator = "Free Music Archive",
-        )
-        assertNull(
-            InternetArchiveMusicProvider().parseTrackFromFilesMetadata(
-                fmaDoc,
-                """{"result":[{"name":"fma_track.mp3","size":"4194304","length":"200.0"}]}""",
-            ),
-        )
+        assertEquals(1, bundle.tracks.size)
+        val track = bundle.tracks.first()
+        assertEquals("LMusic", track.sourceName)
+        assertEquals("lmusic", track.sourceId)
+        assertEquals("Спокойная ночь", track.title)
+        assertEquals("Кино", track.artist)
+        assertEquals(366_000L, track.durationMs)
+        assertEquals("https://lmusic.kz/api/stream/12345", track.streamUrl)
+        assertEquals("https://lmusic.kz/api/download/12345", track.downloadUrl)
+        assertTrue(track.isDownloadable)
+        assertEquals(1, bundle.excludedPreviewCount)
+        assertTrue(bundle.artists.any { it.name == "Кино" })
+        assertTrue(bundle.albums.any { it.title == "Группа крови" })
+    }
 
-        val archiveDoc = ArchiveSearchDoc(
-            identifier = "cc_synth_01",
-            title = "Solar Drift",
-            creator = "Open Synth",
-            licenseurl = "https://creativecommons.org/licenses/by/4.0/",
-        )
-        val archiveFilesJson = """
-            {"result":[{"name":"solar_drift.mp3","size":"4194304","length":"215.4","title":"Solar Drift","artist":"Open Synth"}]}
-        """.trimIndent()
-        val archiveTrack = InternetArchiveMusicProvider().parseTrackFromFilesMetadata(archiveDoc, archiveFilesJson)
-        assertNotNull(archiveTrack)
-        assertTrue(archiveTrack!!.isOnline)
-        assertTrue(archiveTrack.isFullTrack)
-        assertFalse(archiveTrack.isPreview)
-        assertTrue(archiveTrack.isDownloadable)
-        assertEquals("https://archive.org/download/cc_synth_01/solar_drift.mp3", archiveTrack.downloadUrl)
+    @Test
+    fun `radio catalog maps verified live streams and strict filter allows live radio`() {
+        assertTrue(RadioCatalog.stations.size >= 15)
+        assertTrue(RadioCatalog.stations.all { it.streamUrl.startsWith("https://") })
+
+        val popStations = RadioCatalog.filterByCategory(com.example.domain.model.RadioCategory.POP)
+        assertTrue(popStations.isNotEmpty())
+        assertTrue(popStations.all { it.category == com.example.domain.model.RadioCategory.POP })
+
+        val radioTrack = RadioCatalog.toTrack(RadioCatalog.stations.first())
+        assertTrue(radioTrack.isLive)
+        assertTrue(radioTrack.isOnline)
+        assertEquals(0L, radioTrack.durationMs)
+        assertEquals("radio", radioTrack.sourceId)
+        assertEquals("Радио", radioTrack.sourceName)
+        assertFalse(radioTrack.isDownloadable)
+        assertTrue(StrictFullTrackFilter.isFullTrackCandidate(radioTrack))
     }
 
     @Test
@@ -534,7 +499,7 @@ class VybeAppTest {
         assertTrue(requestedUrls.any { it.startsWith("https://rus.hitmos.fm/search") })
         assertEquals(1, tracks.size)
         val kino = tracks.first()
-        assertEquals("Hitmos.fm", kino.sourceName)
+        assertEquals("Каталог", kino.sourceName)
         assertEquals("Группа крови", kino.title)
         assertEquals("Кино", kino.artist)
         assertEquals(285_000L, kino.durationMs)
@@ -542,37 +507,6 @@ class VybeAppTest {
         assertEquals("https://rus.hitmos.fm/uploads/kino.jpg", kino.onlineArtUrl)
         assertFalse(kino.isPreview)
         assertTrue(kino.isDownloadable)
-    }
-
-    @Test
-    fun `audius and jamendo providers parse full tracks and enforce download flags`() = runTest {
-        val audiusJson = """
-            {"data":[
-              {"id":"tr1","title":"Midnight Run","genre":"Synthwave","duration":210,"is_downloadable":true,"artwork":{"480x480":"https://audius.co/art.jpg"},"user":{"id":"u1","name":"Lazerhawk"}},
-              {"id":"tr2","title":"Too Short Intro","duration":25,"is_downloadable":false,"user":{"id":"u2","name":"X"}}
-            ]}
-        """.trimIndent()
-        val audiusProvider = AudiusMusicProvider { audiusJson }
-        val audiusTracks = audiusProvider.searchTracks("Midnight")
-        assertEquals(1, audiusTracks.size)
-        assertEquals("Audius", audiusTracks.first().sourceName)
-        assertTrue(audiusTracks.first().isDownloadable)
-        assertFalse(audiusTracks.first().isPreview)
-
-        val jamendoJson = """
-            {"results":[
-              {"id":"j1","name":"Horizon","duration":240,"artist_name":"Open Sky","album_name":"Voyage","album_image":"https://img.jamendo.com/1.jpg","audio":"https://mp3l.jamendo.com/track.mp3","audiodownload":"https://mp3d.jamendo.com/track.mp3","audiodownload_allowed":true},
-              {"id":"j2","name":"No Download","duration":190,"artist_name":"Open Sky","audio":"https://mp3l.jamendo.com/stream2.mp3","audiodownload":"","audiodownload_allowed":false}
-            ]}
-        """.trimIndent()
-        val unconfiguredJamendo = JamendoMusicProvider(clientIdProvider = { "MY_JAMENDO_CLIENT_ID" }) { jamendoJson }
-        assertTrue(unconfiguredJamendo.searchTracks("Horizon").isEmpty())
-
-        val configuredJamendo = JamendoMusicProvider(clientIdProvider = { "real_client_123" }) { jamendoJson }
-        val jamendoTracks = configuredJamendo.searchTracks("Horizon")
-        assertEquals(2, jamendoTracks.size)
-        assertTrue(jamendoTracks[0].isDownloadable)
-        assertFalse(jamendoTracks[1].isDownloadable)
     }
 
     @Test
@@ -706,47 +640,38 @@ class VybeAppTest {
 
         val hitmosFake = object : MusicSourceProvider {
             override val sourceType = OnlineSourceType.HITMOS
-            override val displayName = "Hitmos.fm"
+            override val displayName = "Каталог"
             override suspend fun searchTracks(query: String, limit: Int) = if (query == "Missing") {
                 emptyList()
             } else {
-                listOf(makeOnlineTrack(-101L, "Starlight", "Muse", "Hitmos.fm", "https://hitmos.fm/get/music/starlight.mp3"))
+                listOf(makeOnlineTrack(-101L, "Starlight", "Muse", "Каталог", "https://hitmos.fm/get/music/starlight.mp3"))
             }
             override suspend fun searchAlbums(query: String, limit: Int) = emptyList<OnlineAlbumItem>()
             override suspend fun searchArtists(query: String, limit: Int) = emptyList<OnlineArtistItem>()
             override suspend fun fetchTrendingTracks(limit: Int) = emptyList<Track>()
         }
 
-        val audiusFake = object : MusicSourceProvider {
-            override val sourceType = OnlineSourceType.AUDIUS
-            override val displayName = "Audius"
+        val lmusicFake = object : MusicSourceProvider {
+            override val sourceType = OnlineSourceType.LMUSIC
+            override val displayName = "LMusic"
             override suspend fun searchTracks(query: String, limit: Int) = if (query == "Missing") {
-                emptyList()
+                listOf(
+                    makeOnlineTrack(
+                        -301L,
+                        "Missing Song (Preview)",
+                        "Artist",
+                        "LMusic",
+                        "https://example.com/preview_30s.mp3",
+                        isPreview = true,
+                        durationMs = 30_000L,
+                    ).copy(isFullTrack = false, playbackAvailability = PlaybackAvailability.PREVIEW_ONLY),
+                )
             } else {
                 listOf(
-                    makeOnlineTrack(-201L, "Starlight", "Muse", "Audius", "https://api.audius.co/v1/tracks/1/stream"),
-                    makeOnlineTrack(-202L, "Starlight Acoustic", "Muse", "Audius", "https://api.audius.co/v1/tracks/2/stream"),
+                    makeOnlineTrack(-201L, "Starlight", "Muse", "LMusic", "https://lmusic.kz/api/stream/1"),
+                    makeOnlineTrack(-202L, "Starlight Acoustic", "Muse", "LMusic", "https://lmusic.kz/api/stream/2"),
                 )
             }
-            override suspend fun searchAlbums(query: String, limit: Int) = emptyList<OnlineAlbumItem>()
-            override suspend fun searchArtists(query: String, limit: Int) = emptyList<OnlineArtistItem>()
-            override suspend fun fetchTrendingTracks(limit: Int) = emptyList<Track>()
-        }
-
-        val previewOnlyFake = object : MusicSourceProvider {
-            override val sourceType = OnlineSourceType.ARCHIVE
-            override val displayName = "Blocked Preview Catalog"
-            override suspend fun searchTracks(query: String, limit: Int) = listOf(
-                makeOnlineTrack(
-                    -301L,
-                    "Missing Song (Preview)",
-                    "Artist",
-                    "Test",
-                    "https://example.com/preview_30s.mp3",
-                    isPreview = true,
-                    durationMs = 30_000L,
-                ).copy(isFullTrack = false, playbackAvailability = PlaybackAvailability.PREVIEW_ONLY),
-            )
             override suspend fun searchAlbums(query: String, limit: Int) = emptyList<OnlineAlbumItem>()
             override suspend fun searchArtists(query: String, limit: Int) = emptyList<OnlineArtistItem>()
             override suspend fun fetchTrendingTracks(limit: Int) = emptyList<Track>()
@@ -761,16 +686,16 @@ class VybeAppTest {
         val onlineRepo = OnlineMusicRepository(
             context = context,
             trackStatDao = database.trackStatDao(),
-            providers = listOf(previewOnlyFake, audiusFake, hitmosFake),
+            providers = listOf(lmusicFake, hitmosFake),
             streamVerifier = alwaysValidVerifier,
             networkChecker = { true },
         )
 
         val found = onlineRepo.searchCatalog("Muse Starlight")
         assertFalse(found.fullTrackNotFound)
-        // Duplicate "Muse | Starlight" resolved in favor of Priority #1 Hitmos.fm, plus unique Audius acoustic version
+        // Duplicate "Muse | Starlight" resolved in favor of Priority #1 Каталог, plus unique LMusic acoustic version
         assertEquals(2, found.tracks.size)
-        assertEquals("Hitmos.fm", found.tracks[0].sourceName)
+        assertEquals("Каталог", found.tracks[0].sourceName)
         assertEquals("Starlight Acoustic", found.tracks[1].title)
 
         // Query where only a 30s preview existed must exclude preview and classify as PREVIEW_ONLY_SOURCE
@@ -778,7 +703,6 @@ class VybeAppTest {
         assertTrue(missing.tracks.isEmpty())
         assertTrue(missing.fullTrackNotFound)
         assertEquals(OnlineErrorType.PREVIEW_ONLY_SOURCE, missing.errorType)
-        assertEquals("Источник разрешает только Preview", missing.errorTitle)
     }
 
     @Test
@@ -826,42 +750,6 @@ class VybeAppTest {
         assertFalse(StrictFullTrackFilter.isWebPageUrlNotAudio("https://hitmos.fm/get/music/20210101/zvezda.mp3"))
         assertTrue(StrictFullTrackFilter.isWebPageUrlNotAudio("https://hitmos.fm/artist/100"))
         assertTrue(StrictFullTrackFilter.isWebPageUrlNotAudio("https://hitmos.fm/album/200"))
-    }
-
-    @Test
-    fun `audius separates albums from playlists and excludes stream-gated tracks`() = runTest {
-        val trackJson = """
-            {"data":[
-              {"id":"t1","title":"Open Horizon","duration":200,"is_downloadable":true,"is_stream_gated":false,"is_available":true,"user":{"id":"u1","name":"Neon"}},
-              {"id":"t2","title":"Gated VIP","duration":200,"is_downloadable":false,"is_stream_gated":true,"is_available":true,"user":{"id":"u1","name":"Neon"}}
-            ]}
-        """.trimIndent()
-        val playlistJson = """
-            {"data":[
-              {"id":"a1","playlist_name":"Midnight LP","is_album":true,"playlist_contents":[1,2,3],"user":{"id":"u1","name":"Neon"}},
-              {"id":"p1","playlist_name":"Night Drive Mix","is_album":false,"playlist_contents":[1,2],"user":{"id":"u2","name":"Curator"}}
-            ]}
-        """.trimIndent()
-        val artistJson = """{"data":[{"id":"u1","name":"Neon"}]}"""
-
-        val provider = AudiusMusicProvider { url ->
-            when {
-                url.contains("/tracks/search") -> trackJson
-                url.contains("/playlists/search") -> playlistJson
-                url.contains("/users/search") -> artistJson
-                else -> """{"data":[]}"""
-            }
-        }
-        val bundle = provider.searchBundle("Neon")
-        assertEquals(1, bundle.tracks.size)
-        assertEquals("Open Horizon", bundle.tracks.first().title)
-        assertEquals("audius", bundle.tracks.first().sourceId)
-        assertEquals("t1", bundle.tracks.first().sourceTrackId)
-        assertEquals(1, bundle.albums.size)
-        assertEquals("Midnight LP", bundle.albums.first().title)
-        assertEquals(1, bundle.playlists.size)
-        assertEquals("Night Drive Mix", bundle.playlists.first().title)
-        assertEquals(1, bundle.artists.size)
     }
 
     @Test
@@ -975,38 +863,38 @@ class VybeAppTest {
     }
 
     @Test
-    fun `switching from Audius to Hitmos keeps exact MiniPlayer metadata and clamps volume`() = runTest {
+    fun `switching from LMusic to Catalog keeps exact MiniPlayer metadata and clamps volume`() = runTest {
         val onlineRepo = OnlineMusicRepository(
             context = context,
             trackStatDao = database.trackStatDao(),
             providers = emptyList(),
             networkChecker = { true },
         )
-        val audiusTrack = Track(
+        val lmusicTrack = Track(
             id = -1001L,
             title = "Midnight Drift",
-            artist = "Audius Artist",
+            artist = "LMusic Artist",
             album = "Synth EP",
             albumId = -1L,
             durationMs = 190_000L,
-            contentUri = "https://api.audius.co/v1/tracks/1001/stream",
+            contentUri = "https://lmusic.kz/api/stream/1001",
             albumArtUri = null,
             filePath = "",
-            folderName = "Audius",
+            folderName = "LMusic",
             folderPath = "",
             genre = null,
             sizeBytes = 3_000_000L,
             format = "MP3",
             dateAddedSec = 0L,
             isOnline = true,
-            sourceId = "audius",
-            sourceTrackId = "aud_1001",
-            sourceName = "Audius",
-            streamUrl = "https://api.audius.co/v1/tracks/1001/stream",
+            sourceId = "lmusic",
+            sourceTrackId = "lm_1001",
+            sourceName = "LMusic",
+            streamUrl = "https://lmusic.kz/api/stream/1001",
             isDownloadable = true,
             isFullTrack = true,
         )
-        val hitmosTrack = Track(
+        val catalogTrack = Track(
             id = -2002L,
             title = "Перемен",
             artist = "Кино",
@@ -1016,7 +904,7 @@ class VybeAppTest {
             contentUri = "https://hitmos.fm/get/music/peremen.mp3",
             albumArtUri = null,
             filePath = "",
-            folderName = "Hitmos",
+            folderName = "Онлайн",
             folderPath = "",
             genre = null,
             sizeBytes = 5_000_000L,
@@ -1025,13 +913,13 @@ class VybeAppTest {
             isOnline = true,
             sourceId = "hitmos",
             sourceTrackId = "hm_2002",
-            sourceName = "Hitmos.fm",
+            sourceName = "Каталог",
             streamUrl = "https://hitmos.fm/get/music/peremen.mp3",
             isDownloadable = true,
             isFullTrack = true,
             onlineArtUrl = "https://hitmos.fm/uploads/kino.jpg",
         )
-        onlineRepo.registerTracks(listOf(audiusTrack, hitmosTrack))
+        onlineRepo.registerTracks(listOf(lmusicTrack, catalogTrack))
 
         val playbackController = PlaybackController(
             context = context,
@@ -1049,22 +937,22 @@ class VybeAppTest {
         playbackController.setVolume(-0.3f)
         assertEquals(0f, playbackController.uiState.value.volume, 0.001f)
 
-        // First select Audius track, then switch to Hitmos track (even before MediaController binds)
-        playbackController.playSingle(audiusTrack, contextTitle = "Audius")
-        assertEquals("Audius", playbackController.uiState.value.currentTrack?.sourceName)
+        // First select LMusic track, then switch to primary Catalog track
+        playbackController.playSingle(lmusicTrack, contextTitle = "LMusic")
+        assertEquals("LMusic", playbackController.uiState.value.currentTrack?.sourceName)
 
-        playbackController.playSingle(hitmosTrack, contextTitle = "Hitmos.fm")
+        playbackController.playSingle(catalogTrack, contextTitle = "Каталог")
         val activeAfterSwitch = playbackController.uiState.value.currentTrack
         assertNotNull(activeAfterSwitch)
         assertEquals("hitmos", activeAfterSwitch?.sourceId)
         assertEquals("hm_2002", activeAfterSwitch?.sourceTrackId)
-        assertEquals("Hitmos.fm", activeAfterSwitch?.sourceName)
+        assertEquals("Каталог", activeAfterSwitch?.sourceName)
         assertEquals("Перемен", activeAfterSwitch?.title)
 
         // Verify MediaItem mapping never confuses sourceId
-        val resolvedFromMediaItem = playbackController.resolveTrackFromMediaItem(hitmosTrack.toMediaItem())
+        val resolvedFromMediaItem = playbackController.resolveTrackFromMediaItem(catalogTrack.toMediaItem())
         assertEquals("hitmos", resolvedFromMediaItem?.sourceId)
-        assertEquals("Hitmos.fm", resolvedFromMediaItem?.sourceName)
+        assertEquals("Каталог", resolvedFromMediaItem?.sourceName)
 
         // Verify offline PlaybackController strictly refuses non-downloaded online track
         val offlineController = PlaybackController(
@@ -1074,7 +962,7 @@ class VybeAppTest {
             onlineRepository = onlineRepo,
             networkChecker = { false },
         )
-        offlineController.playSingle(hitmosTrack, contextTitle = "Offline")
+        offlineController.playSingle(catalogTrack, contextTitle = "Offline")
         assertNull(offlineController.uiState.value.currentTrack)
         assertTrue(offlineController.uiState.value.errorMessage.orEmpty().contains("скачайте", ignoreCase = true))
     }
@@ -1565,7 +1453,7 @@ class VybeAppTest {
     }
 
     @Test
-    fun `vybe 5 artwork cache factory clears caches cleanly and diagnostics header reports 5_0`() {
+    fun `vybe 6 artwork cache factory clears caches cleanly, defaults to AMOLED gold, and reports 6_0`() {
         val loader = com.example.util.VybeImageLoaderFactory.create(context)
         assertNotNull(loader)
 
@@ -1579,8 +1467,84 @@ class VybeAppTest {
 
         OnlineDiagnosticsLogger.clear()
         val report = OnlineDiagnosticsLogger.formatReport()
-        assertTrue(report.contains("VYBE 5.0"))
-        assertEquals("VYBE-Music-Player/5.0.0 (Android)", com.example.data.online.VybeNetworkClient.USER_AGENT)
+        assertTrue(report.contains("VYBE 6.0"))
+        assertEquals("VYBE-Music-Player/6.0.0 (Android)", com.example.data.online.VybeNetworkClient.USER_AGENT)
+
+        val defaults = com.example.data.prefs.UserSettings()
+        assertEquals(com.example.domain.model.ThemeMode.AMOLED, defaults.themeMode)
+        assertEquals(com.example.domain.model.AccentPreset.YANDEX_GOLD, defaults.accentPreset)
+    }
+
+    @Test
+    fun `cloud doc ids and firestore write maps match security rules invariants`() {
+        val idRegex = Regex("^[a-zA-Z0-9_-]{1,128}$")
+        assertTrue(idRegex.matches(com.example.data.cloud.CloudDocIds.forTrack(42L)))
+        assertTrue(idRegex.matches(com.example.data.cloud.CloudDocIds.forTrack(-99991L)))
+        assertTrue(idRegex.matches(com.example.data.cloud.CloudDocIds.forTrack(Long.MIN_VALUE)))
+        assertTrue(idRegex.matches(com.example.data.cloud.CloudDocIds.forPlaylist(7L)))
+        assertTrue(idRegex.matches(com.example.data.cloud.CloudDocIds.forArtist("Кино / Виктор Цой!")))
+
+        val profile = com.example.data.cloud.CloudUserProfile(
+            id = "ignored_doc_id",
+            userId = "uid123",
+            displayName = "Alex",
+            email = "alex@example.com",
+            photoUrl = "http://insecure.example.com/pic.png",
+        )
+        val createProfile = profile.toCreateMap()
+        val updateProfile = profile.toUpdateMap()
+        assertFalse(createProfile.containsKey("id"))
+        assertFalse(createProfile.containsKey("photoUrl")) // insecure http stripped
+        assertTrue(createProfile.containsKey("createdAt"))
+        assertFalse(updateProfile.containsKey("createdAt"))
+        assertFalse(updateProfile.containsKey("userId"))
+
+        val track = Track(
+            id = -77L,
+            title = "Test ".repeat(80),
+            artist = "Artist",
+            album = "Single",
+            albumId = -1L,
+            durationMs = 210_000L,
+            contentUri = "https://example.com/song.mp3",
+            albumArtUri = null,
+            filePath = "",
+            folderName = "Online",
+            folderPath = "",
+            genre = null,
+            sizeBytes = 0L,
+            format = "MP3",
+            dateAddedSec = 0L,
+            isOnline = true,
+            sourceId = "lmusic",
+            sourceName = "LMusic",
+            streamUrl = "https://example.com/song.mp3",
+        )
+        val fav = com.example.data.cloud.CloudFavoriteTrack.fromTrack("uid123", track)!!
+        val favCreate = fav.toCreateMap()
+        val favUpdate = fav.toUpdateMap()
+        assertFalse(favCreate.containsKey("id"))
+        assertFalse(favCreate.containsKey("genre")) // null stripped
+        assertTrue((favCreate["title"] as String).length <= 240)
+        assertTrue(favCreate.containsKey("createdAt"))
+        assertFalse(favUpdate.containsKey("createdAt"))
+        assertFalse(favUpdate.containsKey("trackId"))
+        assertFalse(favUpdate.containsKey("userId"))
+
+        val pl = com.example.data.cloud.CloudPlaylist(
+            id = "ignored",
+            userId = "uid123",
+            localPlaylistId = 3L,
+            name = "Mix",
+            systemFavorites = false,
+            trackIds = (1L..600L).toList(),
+        )
+        val plCreate = pl.toCreateMap()
+        val plUpdate = pl.toUpdateMap()
+        assertEquals(500, (plCreate["trackIds"] as List<*>).size)
+        assertFalse(plUpdate.containsKey("systemFavorites"))
+        assertFalse(plUpdate.containsKey("localPlaylistId"))
+        assertFalse(plUpdate.containsKey("createdAt"))
     }
 
     private suspend fun LyricsRepository.updateLyricsOffsetIfNeeded(

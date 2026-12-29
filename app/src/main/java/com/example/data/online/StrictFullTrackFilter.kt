@@ -61,11 +61,20 @@ object StrictFullTrackFilter {
 
     fun rejectionReason(track: Track): String? {
         if (!track.isOnline) return null
+        if (track.isLive) {
+            val liveUrl = track.streamUrl?.trim().orEmpty().ifBlank { track.contentUri.trim() }
+            if (!liveUrl.startsWith("http://", ignoreCase = true) &&
+                !liveUrl.startsWith("https://", ignoreCase = true)
+            ) {
+                return "Некорректная ссылка на эфир"
+            }
+            return null
+        }
         if (!track.isFullTrack || track.isPreview || track.playbackAvailability == PlaybackAvailability.PREVIEW_ONLY) {
-            return "Источник отдаёт только Preview (${track.sourceName})"
+            return "Короткий фрагмент недоступен для воспроизведения"
         }
         if (track.playbackAvailability == PlaybackAvailability.UNAVAILABLE) {
-            return "Полный поток недоступен"
+            return "Аудиопоток недоступен"
         }
         val sourceKeyLower = "${track.sourceId} ${track.sourceName}".lowercase()
         if (BLOCKED_SOURCE_TOKENS.any { sourceKeyLower.contains(it) }) {
@@ -150,11 +159,10 @@ object StrictFullTrackFilter {
             .ifBlank { "MP3" }
         val resolvedSourceId = track.sourceId.ifBlank {
             when {
+                track.isLive -> "radio"
+                track.sourceName.contains("LMusic", ignoreCase = true) -> "lmusic"
                 track.sourceName.contains("Hitmos", ignoreCase = true) -> "hitmos"
-                track.sourceName.contains("SoundCloud", ignoreCase = true) -> "soundcloud"
-                track.sourceName.contains("Audius", ignoreCase = true) -> "audius"
-                track.sourceName.contains("Archive", ignoreCase = true) -> "archive"
-                track.sourceName.contains("Jamendo", ignoreCase = true) -> "jamendo"
+                track.sourceName.contains("Каталог", ignoreCase = true) -> "hitmos"
                 else -> "online"
             }
         }
@@ -224,9 +232,11 @@ object StrictFullTrackFilter {
 
     fun relevanceScore(track: Track, query: String): Int {
         var score = 0
-        // Priority #1: Hitmos.fm
-        if (track.sourceId == "hitmos" || track.sourceName.contains("hitmos", ignoreCase = true)) {
+        // Priority #1: primary catalog, #2: lmusic.kz
+        if (track.sourceId == "hitmos") {
             score += 10_000
+        } else if (track.sourceId == "lmusic") {
+            score += 8_500
         }
         val normQuery = normalizeForCompare(query)
         val normTitle = normalizeForCompare(track.title)

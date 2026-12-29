@@ -1,0 +1,182 @@
+{
+  "entities": {
+    "UserAccountProfile": {
+      "title": "User Account Profile",
+      "description": "Private Google-authenticated account profile and sync metadata stored strictly per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name from Google profile." },
+        "email": { "type": "string", "description": "Account email address (owner-only PII)." },
+        "photoUrl": { "type": "string", "description": "Optional HTTPS avatar URL." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of initial profile creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last profile update." },
+        "lastSyncedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of latest library sync." }
+      },
+      "required": ["userId", "displayName", "email", "createdAt", "updatedAt", "lastSyncedAt"]
+    },
+    "CloudFavoriteTrack": {
+      "title": "Cloud Favorite Track",
+      "description": "Liked track saved to the user's cloud account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "trackId": { "type": "integer" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "album": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "contentUri": { "type": "string" },
+        "streamUrl": { "type": "string" },
+        "downloadUrl": { "type": "string" },
+        "artworkUrl": { "type": "string" },
+        "sourceId": { "type": "string" },
+        "sourceTrackId": { "type": "string" },
+        "sourceName": { "type": "string" },
+        "format": { "type": "string" },
+        "genre": { "type": "string" },
+        "downloadable": { "type": "boolean" },
+        "live": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "trackId",
+        "title",
+        "artist",
+        "album",
+        "durationMs",
+        "contentUri",
+        "sourceId",
+        "sourceName",
+        "format",
+        "downloadable",
+        "live",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudFavoriteArtist": {
+      "title": "Cloud Favorite Artist",
+      "description": "Followed artist or listening stats synced per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "artistKey": { "type": "string" },
+        "name": { "type": "string" },
+        "artworkUrl": { "type": "string" },
+        "genres": { "type": "string" },
+        "sourceId": { "type": "string" },
+        "sourceArtistId": { "type": "string" },
+        "playCount": { "type": "integer" },
+        "followed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "artistKey",
+        "name",
+        "playCount",
+        "followed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudRecentTrack": {
+      "title": "Cloud Recent Track",
+      "description": "Recently played track synced across devices for the signed-in user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "trackId": { "type": "integer" },
+        "title": { "type": "string" },
+        "artist": { "type": "string" },
+        "album": { "type": "string" },
+        "durationMs": { "type": "integer" },
+        "contentUri": { "type": "string" },
+        "streamUrl": { "type": "string" },
+        "downloadUrl": { "type": "string" },
+        "artworkUrl": { "type": "string" },
+        "sourceId": { "type": "string" },
+        "sourceTrackId": { "type": "string" },
+        "sourceName": { "type": "string" },
+        "format": { "type": "string" },
+        "playCount": { "type": "integer" },
+        "playedAtMs": { "type": "integer" },
+        "live": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "trackId",
+        "title",
+        "artist",
+        "album",
+        "durationMs",
+        "contentUri",
+        "sourceId",
+        "sourceName",
+        "format",
+        "playCount",
+        "playedAtMs",
+        "live",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudPlaylist": {
+      "title": "Cloud Playlist",
+      "description": "User playlist metadata and ordered track IDs.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "localPlaylistId": { "type": "integer" },
+        "name": { "type": "string" },
+        "systemFavorites": { "type": "boolean" },
+        "trackIds": {
+          "type": "array",
+          "items": { "type": "integer" }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "localPlaylistId",
+        "name",
+        "systemFavorites",
+        "trackIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccountProfile" },
+      "description": "Owner-only Google account profile and sync timestamp."
+    },
+    "/users/{userId}/favorite_tracks/{trackDocId}": {
+      "schema": { "$ref": "#/entities/CloudFavoriteTrack" },
+      "description": "User's favorite tracks."
+    },
+    "/users/{userId}/favorite_artists/{artistDocId}": {
+      "schema": { "$ref": "#/entities/CloudFavoriteArtist" },
+      "description": "User's favorite artists and listen counts."
+    },
+    "/users/{userId}/recent_tracks/{trackDocId}": {
+      "schema": { "$ref": "#/entities/CloudRecentTrack" },
+      "description": "User's recently played tracks."
+    },
+    "/users/{userId}/playlists/{playlistDocId}": {
+      "schema": { "$ref": "#/entities/CloudPlaylist" },
+      "description": "User's synced playlists."
+    }
+  }
+}

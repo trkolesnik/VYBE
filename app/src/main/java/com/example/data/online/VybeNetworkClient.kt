@@ -60,7 +60,7 @@ object VybeNetworkClient {
             .build()
     }
 
-    const val USER_AGENT = "VYBE-Music-Player/5.0.0 (Android)"
+    const val USER_AGENT = "VYBE-Music-Player/6.0.0 (Android)"
     const val BROWSER_USER_AGENT =
         "Mozilla/5.0 (Linux; Android 15; RMX3760) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
 
@@ -172,12 +172,22 @@ object VybeNetworkClient {
         }
 
     suspend fun getBytes(url: String, referer: String? = null): ByteArray? = withContext(Dispatchers.IO) {
+        val needsBrowserUa = url.contains("hitmos.fm", ignoreCase = true) ||
+            url.contains("lmusic.kz", ignoreCase = true) ||
+            url.contains("rs-cont.ru", ignoreCase = true)
+        val effectiveReferer = referer ?: when {
+            url.contains("lmusic.kz", ignoreCase = true) || url.contains("rs-cont.ru", ignoreCase = true) ->
+                "https://lmusic.kz/"
+            url.contains("hitmos.fm", ignoreCase = true) ->
+                "https://hitmos.fm/"
+            else -> null
+        }
         val builder = Request.Builder()
             .url(url)
-            .header("User-Agent", if (url.contains("hitmos.fm", ignoreCase = true)) BROWSER_USER_AGENT else USER_AGENT)
+            .header("User-Agent", if (needsBrowserUa) BROWSER_USER_AGENT else USER_AGENT)
             .get()
-        if (!referer.isNullOrBlank()) {
-            builder.header("Referer", referer)
+        if (!effectiveReferer.isNullOrBlank()) {
+            builder.header("Referer", effectiveReferer)
         }
 
         runCatching {

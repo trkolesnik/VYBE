@@ -51,14 +51,20 @@ class VybeBitmapLoader(private val context: Context) : BitmapLoader {
         // Priority 0: Remote HTTP(S) artwork URL (for online tracks & Mini Capsule)
         if (scheme == "http" || scheme == "https") {
             val isHitmos = rawStr.contains("hitmos.fm", ignoreCase = true)
+            val isLmusic = rawStr.contains("lmusic.kz", ignoreCase = true) || rawStr.contains("rs-cont.ru", ignoreCase = true)
+            val referer = when {
+                isLmusic -> "https://lmusic.kz/"
+                isHitmos -> "https://hitmos.fm/"
+                else -> null
+            }
             val request = okhttp3.Request.Builder()
                 .url(rawStr)
                 .header(
                     "User-Agent",
-                    if (isHitmos) com.example.data.online.VybeNetworkClient.BROWSER_USER_AGENT
+                    if (isHitmos || isLmusic) com.example.data.online.VybeNetworkClient.BROWSER_USER_AGENT
                     else com.example.data.online.VybeNetworkClient.USER_AGENT,
                 )
-                .apply { if (isHitmos) header("Referer", "https://hitmos.fm/") }
+                .apply { if (referer != null) header("Referer", referer) }
                 .get()
                 .build()
             runCatching {
@@ -192,15 +198,15 @@ class VybeBitmapLoader(private val context: Context) : BitmapLoader {
                 0f,
                 size.toFloat(),
                 size.toFloat(),
-                0xFF1A2234.toInt(),
-                0xFF0E121B.toInt(),
+                0xFF141414.toInt(),
+                0xFF000000.toInt(),
                 Shader.TileMode.CLAMP,
             )
         }
         canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), bgPaint)
 
         val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0x382D7BFF
+            color = 0x44FFDB4D
             style = Paint.Style.STROKE
             strokeWidth = 5f
         }
@@ -209,7 +215,7 @@ class VybeBitmapLoader(private val context: Context) : BitmapLoader {
         canvas.drawCircle(cx, cy, size * 0.30f, ringPaint)
 
         val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = 0xFF2D7BFF.toInt()
+            color = 0xFFFFDB4D.toInt()
             style = Paint.Style.STROKE
             strokeWidth = 11f
             strokeCap = Paint.Cap.ROUND

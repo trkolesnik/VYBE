@@ -3,6 +3,7 @@ package com.example
 import android.app.Application
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import com.example.data.cloud.VybeCloudRepository
 import com.example.data.db.VybeDatabase
 import com.example.data.local.MediaStoreScanner
 import com.example.data.online.OnlineMusicRepository
@@ -49,6 +50,9 @@ class VybeApplication : Application(), ImageLoaderFactory {
         private set
 
     lateinit var playbackController: PlaybackController
+        private set
+
+    lateinit var cloudRepository: VybeCloudRepository
         private set
 
     override fun onCreate() {
@@ -108,6 +112,7 @@ class VybeApplication : Application(), ImageLoaderFactory {
             preferences = preferences,
             onlineRepository = onlineMusicRepository,
         )
+        cloudRepository = VybeCloudRepository(this)
     }
 
     override fun newImageLoader(): ImageLoader {

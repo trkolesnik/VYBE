@@ -59,6 +59,13 @@ class OkHttpStreamVerifier(
             return StreamVerificationResult(false, reason = filterReason)
         }
         val url = track.streamUrl?.trim().orEmpty().ifBlank { track.contentUri.trim() }
+        if (track.isLive) {
+            return StreamVerificationResult(
+                isAvailableFullTrack = true,
+                resolvedUrl = url,
+                contentType = "audio/mpeg",
+            )
+        }
         val now = System.currentTimeMillis()
         cache[url]?.let { cached ->
             if (now - cached.timestampMs < CACHE_TTL_MS) {
@@ -80,8 +87,13 @@ class OkHttpStreamVerifier(
 
     private fun verifyUncached(url: String, declaredDurationMs: Long): StreamVerificationResult {
         val isHitmos = url.contains("hitmos.fm", ignoreCase = true)
-        val userAgent = if (isHitmos) VybeNetworkClient.BROWSER_USER_AGENT else VybeNetworkClient.USER_AGENT
-        val referer = if (isHitmos) "https://hitmos.fm/" else null
+        val isLmusic = url.contains("lmusic.kz", ignoreCase = true) || url.contains("rs-cont.ru", ignoreCase = true)
+        val userAgent = if (isHitmos || isLmusic) VybeNetworkClient.BROWSER_USER_AGENT else VybeNetworkClient.USER_AGENT
+        val referer = when {
+            isLmusic -> "https://lmusic.kz/"
+            isHitmos -> "https://hitmos.fm/"
+            else -> null
+        }
 
         // Step 1: Try HEAD first
         val headReq = Request.Builder()

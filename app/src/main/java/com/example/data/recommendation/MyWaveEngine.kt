@@ -574,6 +574,8 @@ class MyWaveEngine(
         }
         if (track.sourceId == "hitmos") {
             score += 2.0
+        } else if (track.sourceId == "lmusic") {
+            score += 1.5
         }
 
         // Mood shaping

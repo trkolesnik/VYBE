@@ -1,0 +1,270 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Common Helpers ----
+    function isSignedIn() {
+      return request.auth != null
+        && request.auth.uid != null
+        && request.auth.uid != '';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidString(data, key, minLen, maxLen) {
+      return key in data
+        && data[key] is string
+        && data[key].size() >= minLen
+        && data[key].size() <= maxLen;
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data)
+        || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidOptionalHttpsUrl(data, key, maxLen) {
+      return !(key in data)
+        || (data[key] is string
+            && data[key].size() <= maxLen
+            && data[key].matches('^https://.*'));
+    }
+
+    function isValidTimestamp(data, key) {
+      return key in data
+        && data[key] is timestamp
+        && data[key] <= request.time;
+    }
+
+    function isValidOptionalInt(data, key, minVal, maxVal) {
+      return !(key in data)
+        || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    // ---- Entity Validators ----
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'email', 'createdAt', 'updatedAt', 'lastSyncedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'createdAt', 'updatedAt', 'lastSyncedAt'])
+        && data.userId is string && data.userId == userId
+        && isValidString(data, 'displayName', 1, 120)
+        && isValidString(data, 'email', 3, 254)
+        && isValidOptionalHttpsUrl(data, 'photoUrl', 1024)
+        && isValidTimestamp(data, 'createdAt')
+        && isValidTimestamp(data, 'updatedAt')
+        && isValidTimestamp(data, 'lastSyncedAt');
+    }
+
+    function isValidFavoriteTrack(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'trackId', 'title', 'artist', 'album',
+          'durationMs', 'contentUri', 'sourceId', 'sourceName',
+          'format', 'downloadable', 'live', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'trackId', 'title', 'artist', 'album',
+          'durationMs', 'contentUri', 'streamUrl', 'downloadUrl', 'artworkUrl',
+          'sourceId', 'sourceTrackId', 'sourceName', 'format', 'genre',
+          'downloadable', 'live', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId
+        && data.trackId is int
+        && isValidString(data, 'title', 1, 240)
+        && isValidString(data, 'artist', 1, 240)
+        && isValidString(data, 'album', 1, 240)
+        && data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000
+        && isValidString(data, 'contentUri', 1, 1500)
+        && isValidOptionalString(data, 'streamUrl', 1500)
+        && isValidOptionalString(data, 'downloadUrl', 1500)
+        && isValidOptionalString(data, 'artworkUrl', 1500)
+        && isValidString(data, 'sourceId', 1, 64)
+        && isValidOptionalString(data, 'sourceTrackId', 160)
+        && isValidString(data, 'sourceName', 1, 80)
+        && isValidString(data, 'format', 1, 24)
+        && isValidOptionalString(data, 'genre', 80)
+        && data.downloadable is bool
+        && data.live is bool
+        && isValidTimestamp(data, 'createdAt')
+        && isValidTimestamp(data, 'updatedAt');
+    }
+
+    function isValidFavoriteArtist(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'artistKey', 'name', 'playCount', 'followed', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'artistKey', 'name', 'artworkUrl', 'genres',
+          'sourceId', 'sourceArtistId', 'playCount', 'followed', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId
+        && isValidString(data, 'artistKey', 1, 200)
+        && isValidString(data, 'name', 1, 200)
+        && isValidOptionalString(data, 'artworkUrl', 1500)
+        && isValidOptionalString(data, 'genres', 300)
+        && isValidOptionalString(data, 'sourceId', 64)
+        && isValidOptionalString(data, 'sourceArtistId', 160)
+        && data.playCount is int && data.playCount >= 0 && data.playCount <= 10000000
+        && data.followed is bool
+        && isValidTimestamp(data, 'createdAt')
+        && isValidTimestamp(data, 'updatedAt');
+    }
+
+    function isValidRecentTrack(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'trackId', 'title', 'artist', 'album',
+          'durationMs', 'contentUri', 'sourceId', 'sourceName',
+          'format', 'playCount', 'playedAtMs', 'live', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'trackId', 'title', 'artist', 'album',
+          'durationMs', 'contentUri', 'streamUrl', 'downloadUrl', 'artworkUrl',
+          'sourceId', 'sourceTrackId', 'sourceName', 'format',
+          'playCount', 'playedAtMs', 'live', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId
+        && data.trackId is int
+        && isValidString(data, 'title', 1, 240)
+        && isValidString(data, 'artist', 1, 240)
+        && isValidString(data, 'album', 1, 240)
+        && data.durationMs is int && data.durationMs >= 0 && data.durationMs <= 86400000
+        && isValidString(data, 'contentUri', 1, 1500)
+        && isValidOptionalString(data, 'streamUrl', 1500)
+        && isValidOptionalString(data, 'downloadUrl', 1500)
+        && isValidOptionalString(data, 'artworkUrl', 1500)
+        && isValidString(data, 'sourceId', 1, 64)
+        && isValidOptionalString(data, 'sourceTrackId', 160)
+        && isValidString(data, 'sourceName', 1, 80)
+        && isValidString(data, 'format', 1, 24)
+        && data.playCount is int && data.playCount >= 0 && data.playCount <= 10000000
+        && data.playedAtMs is int && data.playedAtMs >= 0
+        && data.live is bool
+        && isValidTimestamp(data, 'createdAt')
+        && isValidTimestamp(data, 'updatedAt');
+    }
+
+    function isValidPlaylist(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'localPlaylistId', 'name', 'systemFavorites', 'trackIds', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'localPlaylistId', 'name', 'systemFavorites', 'trackIds', 'createdAt', 'updatedAt'
+        ])
+        && data.userId is string && data.userId == userId
+        && data.localPlaylistId is int
+        && isValidString(data, 'name', 1, 160)
+        && data.systemFavorites is bool
+        && data.trackIds is list && data.trackIds.size() <= 500
+        && isValidTimestamp(data, 'createdAt')
+        && isValidTimestamp(data, 'updatedAt');
+    }
+
+    // ---- User-Scoped Document Matches ----
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId);
+      allow update: if isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'photoUrl', 'updatedAt', 'lastSyncedAt'
+        ]);
+      allow delete: if isOwner(userId);
+
+      match /favorite_tracks/{trackDocId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(trackDocId)
+          && isValidFavoriteTrack(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidFavoriteTrack(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().trackId == existing().trackId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'artist', 'album', 'durationMs', 'contentUri',
+            'streamUrl', 'downloadUrl', 'artworkUrl', 'sourceId',
+            'sourceTrackId', 'sourceName', 'format', 'genre',
+            'downloadable', 'live', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /favorite_artists/{artistDocId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(artistDocId)
+          && isValidFavoriteArtist(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidFavoriteArtist(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().artistKey == existing().artistKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'artworkUrl', 'genres', 'sourceId', 'sourceArtistId',
+            'playCount', 'followed', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /recent_tracks/{trackDocId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(trackDocId)
+          && isValidRecentTrack(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidRecentTrack(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().trackId == existing().trackId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'artist', 'album', 'durationMs', 'contentUri',
+            'streamUrl', 'downloadUrl', 'artworkUrl', 'sourceId',
+            'sourceTrackId', 'sourceName', 'format', 'playCount',
+            'playedAtMs', 'live', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+
+      match /playlists/{playlistDocId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(playlistDocId)
+          && isValidPlaylist(incoming(), userId);
+        allow update: if isOwner(userId)
+          && isValidPlaylist(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().localPlaylistId == existing().localPlaylistId
+          && incoming().systemFavorites == existing().systemFavorites
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'trackIds', 'updatedAt'
+          ]);
+        allow delete: if isOwner(userId);
+      }
+    }
+  }
+}

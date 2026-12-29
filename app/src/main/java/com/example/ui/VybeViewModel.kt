@@ -1,6 +1,7 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -10,6 +11,9 @@ import androidx.lifecycle.viewModelScope
 import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import com.example.VybeApplication
+import com.example.data.cloud.GoogleAuthHelper
+import com.example.data.cloud.GoogleSignInOutcome
+import com.example.data.cloud.userFacingFirestoreError
 import com.example.data.online.DiagnosticLogEntry
 import com.example.data.online.DownloadEnqueueResult
 import com.example.data.online.OnlineDiagnosticsLogger
@@ -40,6 +44,9 @@ import com.example.domain.model.OnlineSourceType
 import com.example.domain.model.PlaybackProgressState
 import com.example.domain.model.PlaybackUiState
 import com.example.domain.model.PlaylistWithTracks
+import com.example.data.radio.RadioCatalog
+import com.example.domain.model.RadioCategory
+import com.example.domain.model.RadioStation
 import com.example.domain.model.RepeatModeOption
 import com.example.domain.model.SearchScope
 import com.example.domain.model.SortOption
@@ -50,9 +57,14 @@ import com.example.domain.model.WaveFeedbackType
 import com.example.domain.model.WaveMood
 import com.example.domain.model.WaveUiState
 import com.example.data.repository.TrackPersistenceMapper
+import com.example.ui.account.AccountUiState
 import com.example.ui.artist.ArtistProfileUiState
 import com.example.util.DeviceProfile
 import com.example.util.VybeImageLoaderFactory
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -108,10 +120,17 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     private val lyricsRepository = app.lyricsRepository
     private val customArtworkManager = app.customArtworkManager
     private val preferences = app.preferences
+    private val cloudRepository = app.cloudRepository
     val playback = app.playbackController
     val audioEffects = app.audioEffectManager
     val isLowRamDevice: Boolean = DeviceProfile.isLowRam(application)
     val isTvDevice: Boolean = DeviceProfile.isTelevision(application)
+
+    private val _accountState = MutableStateFlow(AccountUiState())
+    val accountState: StateFlow<AccountUiState> = _accountState.asStateFlow()
+    private var authStateListener: FirebaseAuth.AuthStateListener? = null
+    private var cloudSyncJob: Job? = null
+    private var lastSyncedRecentTrackKey: String? = null
 
     private val _hasAudioPermission = MutableStateFlow(repository.hasAudioPermission())
     val hasAudioPermission: StateFlow<Boolean> = _hasAudioPermission
@@ -130,6 +149,15 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _onlineCatalogFilter = MutableStateFlow(OnlineCatalogFilter.ALL)
     val onlineCatalogFilter: StateFlow<OnlineCatalogFilter> = _onlineCatalogFilter.asStateFlow()
+
+    private val _selectedRadioCategory = MutableStateFlow(RadioCategory.ALL)
+    val selectedRadioCategory: StateFlow<RadioCategory> = _selectedRadioCategory.asStateFlow()
+
+    val radioStations: StateFlow<List<RadioStation>> = _selectedRadioCategory
+        .map { category -> RadioCatalog.filterByCategory(category) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), RadioCatalog.stations)
+
+    val allRadioStations: List<RadioStation> = RadioCatalog.stations
 
     private val _rawOnlineCatalogResults = MutableStateFlow(OnlineSearchResult())
     private val _isOnlineCatalogSearching = MutableStateFlow(false)
@@ -491,6 +519,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
                     myWaveEngine.setWaveActive(ctx.startsWith("Моя волна"))
                 }
         }
+        initFirebaseAuthListener()
         // VYBE Smart Lyrics: automatic online lyrics lookup when current track changes
         viewModelScope.launch {
             playbackState
@@ -503,6 +532,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
                             track = track,
                             autoSearchEnabled = currentSettings.autoSearchLyrics,
                         )
+                        mirrorRecentTrackToCloud(track)
                     }
                 }
         }
@@ -624,7 +654,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     fun openOnlineArtist(artist: OnlineArtistItem) {
         viewModelScope.launch {
             _onlineDrillTitle.value = artist.name
-            _onlineDrillSubtitle.value = "Исполнитель • ${artist.sourceName}"
+            _onlineDrillSubtitle.value = "Исполнитель • Онлайн"
             _rawOnlineDrillTracks.value = emptyList()
             _onlineDrillError.value = null
             _isOnlineDrillLoading.value = true
@@ -754,11 +784,11 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val srcType = OnlineSourceType.fromKey(sourceId)
                 val queryArtist = OnlineArtistItem(
-                    id = sourceArtistId.ifBlank { "hitmos_artist_q_${Uri.encode(cleanName)}" },
+                    id = sourceArtistId.ifBlank { "artist_q_${Uri.encode(cleanName)}" },
                     name = cleanName,
                     artworkUrl = artworkUrl,
                     sourceId = sourceId.ifBlank { "online" },
-                    sourceName = if (sourceId == "local") "Локальная библиотека" else srcType.displayName,
+                    sourceName = if (sourceId == "local") "Локальная библиотека" else "Онлайн",
                     sourceType = srcType,
                 )
                 val cols = libraryCollections.value
@@ -785,6 +815,22 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
         openArtistProfile(req.first, req.second, req.third.first, req.third.second)
     }
 
+    fun selectRadioCategory(category: RadioCategory) {
+        _selectedRadioCategory.value = category
+    }
+
+    fun playRadioStation(station: RadioStation, queueCategory: RadioCategory = RadioCategory.ALL) {
+        val stationsPool = RadioCatalog.filterByCategory(queueCategory).ifEmpty { RadioCatalog.stations }
+        val startIndex = stationsPool.indexOfFirst { it.id == station.id }.coerceAtLeast(0)
+        val radioTracks = stationsPool.map { RadioCatalog.toTrack(it) }
+        playback.playQueue(
+            tracks = radioTracks,
+            startIndex = startIndex,
+            shuffle = false,
+            contextTitle = "Радио • ${station.category.label}",
+        )
+    }
+
     fun toggleFollowArtist(profile: ArtistProfileData) {
         viewModelScope.launch {
             val followed = repository.toggleFavoriteArtist(
@@ -799,6 +845,11 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
                 "${profile.name} добавлен в любимые исполнители"
             } else {
                 "${profile.name} удалён из любимых исполнителей"
+            }
+            if (_accountState.value.isSignedIn) {
+                repository.getArtistStats(profile.name)?.let { entity ->
+                    cloudRepository.upsertFavoriteArtist(entity)
+                }
             }
         }
     }
@@ -853,14 +904,28 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleFavorite(track: Track) {
         viewModelScope.launch {
-            repository.toggleFavorite(track)
+            val isNowFav = repository.toggleFavorite(track)
+            if (_accountState.value.isSignedIn) {
+                if (isNowFav) {
+                    cloudRepository.upsertFavoriteTrack(track)
+                } else {
+                    cloudRepository.deleteFavoriteTrack(track.id)
+                }
+            }
         }
     }
 
     fun toggleFavorite(trackId: Long) {
         viewModelScope.launch {
             val fallback = resolveKnownTrackById(trackId)
-            repository.toggleFavorite(trackId, fallback)
+            val isNowFav = repository.toggleFavorite(trackId, fallback)
+            if (_accountState.value.isSignedIn) {
+                if (isNowFav && fallback != null) {
+                    cloudRepository.upsertFavoriteTrack(fallback)
+                } else if (!isNowFav) {
+                    cloudRepository.deleteFavoriteTrack(trackId)
+                }
+            }
         }
     }
 
@@ -903,6 +968,7 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
     fun renamePlaylist(playlistId: Long, newName: String) {
         viewModelScope.launch {
             repository.renamePlaylist(playlistId, newName)
+            mirrorPlaylistToCloud(playlistId)
         }
     }
 
@@ -910,12 +976,16 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             customArtworkManager.removeCustomCover(CustomArtworkManager.TYPE_PLAYLIST, playlistId)
             repository.deletePlaylist(playlistId)
+            if (_accountState.value.isSignedIn) {
+                cloudRepository.deletePlaylist(playlistId)
+            }
         }
     }
 
     fun addTrackToPlaylist(playlistId: Long, track: Track) {
         viewModelScope.launch {
             repository.addTrackToPlaylist(playlistId, track)
+            mirrorPlaylistToCloud(playlistId)
         }
     }
 
@@ -927,18 +997,21 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 repository.addTrackToPlaylist(playlistId, trackId)
             }
+            mirrorPlaylistToCloud(playlistId)
         }
     }
 
     fun removeTrackFromPlaylist(playlistId: Long, trackId: Long) {
         viewModelScope.launch {
             repository.removeTrackFromPlaylist(playlistId, trackId)
+            mirrorPlaylistToCloud(playlistId)
         }
     }
 
     fun moveTrackInPlaylist(playlistId: Long, fromIndex: Int, toIndex: Int) {
         viewModelScope.launch {
             repository.moveTrackInPlaylist(playlistId, fromIndex, toIndex)
+            mirrorPlaylistToCloud(playlistId)
         }
     }
 
@@ -1107,6 +1180,210 @@ class VybeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearPlaybackHistory() = viewModelScope.launch {
         repository.clearPlaybackHistory()
+        if (_accountState.value.isSignedIn) {
+            cloudRepository.clearRecentTracks()
+        }
+    }
+
+    // ---- Firebase Auth & Cloud Sync ----
+    private fun initFirebaseAuthListener() {
+        if (!GoogleAuthHelper.isFirebaseAvailable(app)) return
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            val user = auth.currentUser
+            updateAccountFromUser(user)
+            if (user != null) {
+                syncCloudNow()
+            } else {
+                cloudSyncJob?.cancel()
+                lastSyncedRecentTrackKey = null
+            }
+        }
+        authStateListener = listener
+        runCatching { Firebase.auth.addAuthStateListener(listener) }
+        updateAccountFromUser(GoogleAuthHelper.currentUserOrNull(app))
+    }
+
+    private fun updateAccountFromUser(user: FirebaseUser?) {
+        if (user == null) {
+            _accountState.value = AccountUiState()
+        } else {
+            val prev = _accountState.value
+            val sameUser = prev.uid == user.uid
+            _accountState.value = AccountUiState(
+                uid = user.uid,
+                displayName = user.displayName,
+                email = user.email,
+                photoUrl = user.photoUrl?.toString(),
+                isSigningIn = false,
+                isSyncing = if (sameUser) prev.isSyncing else false,
+                lastSyncedAtMs = if (sameUser) prev.lastSyncedAtMs else null,
+                errorMessage = null,
+                syncedFavoriteTracks = if (sameUser) prev.syncedFavoriteTracks else 0,
+                syncedFavoriteArtists = if (sameUser) prev.syncedFavoriteArtists else 0,
+                syncedRecentTracks = if (sameUser) prev.syncedRecentTracks else 0,
+            )
+        }
+    }
+
+    fun attemptSilentSignIn(activityContext: Context) {
+        if (_accountState.value.isSignedIn || _accountState.value.isSigningIn) return
+        if (!GoogleAuthHelper.isFirebaseAvailable(app)) return
+        viewModelScope.launch {
+            when (val outcome = GoogleAuthHelper.attemptAutoSignIn(activityContext)) {
+                is GoogleSignInOutcome.Success -> {
+                    updateAccountFromUser(outcome.user)
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun signInWithGoogle(activityContext: Context) {
+        if (_accountState.value.isSigningIn) return
+        _accountState.value = _accountState.value.copy(isSigningIn = true, errorMessage = null)
+        viewModelScope.launch {
+            when (val outcome = GoogleAuthHelper.signInWithGoogle(activityContext)) {
+                is GoogleSignInOutcome.Success -> {
+                    updateAccountFromUser(outcome.user)
+                    _statusMessage.value = "Вход выполнен: ${outcome.user.displayName ?: outcome.user.email.orEmpty()}"
+                    syncCloudNow()
+                }
+                GoogleSignInOutcome.Cancelled -> {
+                    _accountState.value = _accountState.value.copy(isSigningIn = false)
+                }
+                GoogleSignInOutcome.NoAuthorizedCredential -> {
+                    _accountState.value = _accountState.value.copy(
+                        isSigningIn = false,
+                        errorMessage = "Не удалось найти сохранённый аккаунт Google",
+                    )
+                }
+                is GoogleSignInOutcome.Failure -> {
+                    _accountState.value = _accountState.value.copy(
+                        isSigningIn = false,
+                        errorMessage = outcome.message,
+                    )
+                }
+            }
+        }
+    }
+
+    fun signOut(context: Context) {
+        _accountState.value = _accountState.value.copy(isSigningIn = true, errorMessage = null)
+        cloudSyncJob?.cancel()
+        viewModelScope.launch {
+            val result = GoogleAuthHelper.signOut(context)
+            result.onSuccess {
+                _accountState.value = AccountUiState()
+                _statusMessage.value = "Вы вышли из аккаунта"
+            }.onFailure { err ->
+                _accountState.value = _accountState.value.copy(
+                    isSigningIn = false,
+                    errorMessage = err.message ?: "Не удалось выйти из аккаунта",
+                )
+            }
+        }
+    }
+
+    fun syncCloudNow() {
+        val user = GoogleAuthHelper.currentUserOrNull(app) ?: return
+        cloudSyncJob?.cancel()
+        cloudSyncJob = viewModelScope.launch {
+            _accountState.value = _accountState.value.copy(isSyncing = true, errorMessage = null)
+            try {
+                // 1. Pull cloud data and merge non-destructively into local Room
+                val snapshotRes = cloudRepository.fetchLibrarySnapshot()
+                snapshotRes.onSuccess { snap ->
+                    snap.favoriteTracks.forEach { cloudTrack ->
+                        repository.mergeCloudFavoriteTrack(cloudTrack.toDomainTrack())
+                    }
+                    snap.favoriteArtists.forEach { cloudArtist ->
+                        repository.mergeCloudFavoriteArtist(
+                            artistKey = cloudArtist.artistKey,
+                            name = cloudArtist.name,
+                            artworkUrl = cloudArtist.artworkUrl,
+                            genres = cloudArtist.genres,
+                            sourceId = cloudArtist.sourceId,
+                            sourceArtistId = cloudArtist.sourceArtistId,
+                            playCount = cloudArtist.playCount.toInt(),
+                            followed = cloudArtist.followed,
+                        )
+                    }
+                    snap.recentTracks.forEach { cloudRecent ->
+                        repository.mergeCloudRecentTrack(
+                            track = cloudRecent.toDomainTrack(),
+                            playCount = cloudRecent.playCount.toInt(),
+                            playedAtMs = cloudRecent.playedAtMs,
+                        )
+                    }
+                    snap.playlists.filter { !it.systemFavorites }.forEach { cloudPl ->
+                        repository.mergeCloudPlaylist(cloudPl.name, cloudPl.trackIds)
+                    }
+                }
+
+                // 2. Push merged local state back up to Firestore
+                val localFavTracks = repository.playlistsFlow.first()
+                    .firstOrNull { it.isSystemFavorites }
+                    ?.tracks
+                    .orEmpty()
+                val localArtists = repository.getAllArtistEntitiesSnapshot()
+                val localRecents = repository.recentHistoryTracksFlow.first()
+                val localPlaylists = repository.playlistsFlow.first()
+
+                val pushRes = cloudRepository.pushLocalSnapshot(
+                    user = user,
+                    favoriteTracks = localFavTracks,
+                    favoriteArtists = localArtists,
+                    recentTracks = localRecents,
+                    playlists = localPlaylists,
+                )
+
+                val error = pushRes.exceptionOrNull() ?: snapshotRes.exceptionOrNull()
+                _accountState.value = _accountState.value.copy(
+                    isSyncing = false,
+                    lastSyncedAtMs = if (error == null) System.currentTimeMillis() else _accountState.value.lastSyncedAtMs,
+                    errorMessage = error?.let { userFacingFirestoreError(it) },
+                    syncedFavoriteTracks = localFavTracks.size,
+                    syncedFavoriteArtists = localArtists.count { it.isFavorite },
+                    syncedRecentTracks = localRecents.size,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _accountState.value = _accountState.value.copy(
+                    isSyncing = false,
+                    errorMessage = userFacingFirestoreError(e),
+                )
+            }
+        }
+    }
+
+    private fun mirrorRecentTrackToCloud(track: Track) {
+        if (!_accountState.value.isSignedIn || track.isLive) return
+        val key = "${track.sourceId}:${track.id}"
+        if (lastSyncedRecentTrackKey == key) return
+        lastSyncedRecentTrackKey = key
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val plays = (track.playCount + 1).coerceAtLeast(1)
+            cloudRepository.upsertRecentTrack(track, plays, now)
+        }
+    }
+
+    private fun mirrorPlaylistToCloud(playlistId: Long) {
+        if (!_accountState.value.isSignedIn) return
+        viewModelScope.launch {
+            val pl = repository.playlistsFlow.first().firstOrNull { it.id == playlistId } ?: return@launch
+            if (!pl.isSystemFavorites) {
+                cloudRepository.upsertPlaylist(pl)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        authStateListener?.let { listener ->
+            runCatching { Firebase.auth.removeAuthStateListener(listener) }
+        }
     }
 
     @OptIn(ExperimentalCoilApi::class)

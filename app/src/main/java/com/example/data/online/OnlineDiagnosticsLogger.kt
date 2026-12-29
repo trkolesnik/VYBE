@@ -107,7 +107,7 @@ object OnlineDiagnosticsLogger {
         val snapshot = _entries.value
         val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
         val sb = StringBuilder()
-        sb.appendLine("=== VYBE 5.0 Online Search & Playback Diagnostics ===")
+        sb.appendLine("=== VYBE 6.0 Online Search & Playback Diagnostics ===")
         sb.appendLine("Generated: ${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
         sb.appendLine("Entries: ${snapshot.size}")
         sb.appendLine()

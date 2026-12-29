@@ -483,6 +483,127 @@ class MusicRepository(
         trackStatDao.clearHistory()
     }
 
+    suspend fun getAllArtistEntitiesSnapshot(): List<FavoriteArtistEntity> {
+        return favoriteArtistDao?.observeAll()?.first().orEmpty()
+    }
+
+    suspend fun mergeCloudFavoriteTrack(track: Track) {
+        if (track.isOnline) {
+            saveTrackSnapshot(track)
+        }
+        val existing = trackStatDao.getStat(track.id)
+        if (existing?.isFavorite != true) {
+            trackStatDao.upsertStat(
+                existing?.copy(isFavorite = true) ?: TrackStatEntity(
+                    trackId = track.id,
+                    isFavorite = true,
+                ),
+            )
+            val favPlaylistId = ensureSystemFavoritesPlaylist()
+            val nextOrder = playlistDao.nextSortOrder(favPlaylistId)
+            playlistDao.insertPlaylistTrack(
+                PlaylistTrackCrossRef(
+                    playlistId = favPlaylistId,
+                    trackId = track.id,
+                    sortOrder = nextOrder,
+                ),
+            )
+        }
+    }
+
+    suspend fun mergeCloudFavoriteArtist(
+        artistKey: String,
+        name: String,
+        artworkUrl: String?,
+        genres: String?,
+        sourceId: String?,
+        sourceArtistId: String?,
+        playCount: Int,
+        followed: Boolean,
+    ) {
+        val dao = favoriteArtistDao ?: return
+        if (artistKey.isBlank() || name.isBlank()) return
+        val existing = dao.getByKey(artistKey)
+        if (existing == null) {
+            dao.upsert(
+                FavoriteArtistEntity(
+                    artistKey = artistKey,
+                    name = name,
+                    sourceId = sourceId?.takeIf { it.isNotBlank() } ?: "online",
+                    sourceArtistId = sourceArtistId.orEmpty(),
+                    artworkUrl = artworkUrl,
+                    genres = genres,
+                    isFavorite = followed,
+                    playCount = playCount.coerceAtLeast(0),
+                    lastPlayedAt = 0L,
+                    addedAt = System.currentTimeMillis(),
+                ),
+            )
+        } else {
+            val mergedFollowed = existing.isFavorite || followed
+            val mergedPlays = maxOf(existing.playCount, playCount)
+            if (mergedFollowed != existing.isFavorite || mergedPlays != existing.playCount ||
+                (existing.artworkUrl == null && artworkUrl != null)
+            ) {
+                dao.upsert(
+                    existing.copy(
+                        isFavorite = mergedFollowed,
+                        playCount = mergedPlays,
+                        artworkUrl = existing.artworkUrl ?: artworkUrl,
+                        genres = existing.genres ?: genres,
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun mergeCloudRecentTrack(track: Track, playCount: Int, playedAtMs: Long) {
+        if (track.isOnline) {
+            saveTrackSnapshot(track)
+        }
+        val existing = trackStatDao.getStat(track.id)
+        val mergedPlays = maxOf(existing?.playCount ?: 0, playCount)
+        val mergedLastPlayed = maxOf(existing?.lastPlayedAt ?: 0L, playedAtMs)
+        val hadNewerPlay = existing == null || playedAtMs > existing.lastPlayedAt
+        trackStatDao.upsertStat(
+            existing?.copy(
+                playCount = mergedPlays,
+                lastPlayedAt = mergedLastPlayed,
+            ) ?: TrackStatEntity(
+                trackId = track.id,
+                playCount = mergedPlays,
+                lastPlayedAt = mergedLastPlayed,
+                isFavorite = false,
+            ),
+        )
+        if (hadNewerPlay && playedAtMs > 0L) {
+            trackStatDao.insertHistory(PlaybackHistoryEntity(trackId = track.id, playedAt = playedAtMs))
+            trackStatDao.trimHistory()
+        }
+    }
+
+    suspend fun mergeCloudPlaylist(name: String, trackIds: List<Long>) {
+        if (name.isBlank()) return
+        val existingPlaylists = playlistDao.observePlaylists().first()
+        val matched = existingPlaylists.firstOrNull {
+            !it.isSystemFavorites && it.name.equals(name, ignoreCase = true)
+        }
+        val playlistId = matched?.id ?: createPlaylist(name)
+        var nextOrder = playlistDao.nextSortOrder(playlistId)
+        val currentIds = playlistDao.getTracksForPlaylist(playlistId).map { it.trackId }.toHashSet()
+        trackIds.forEach { tid ->
+            if (currentIds.add(tid)) {
+                playlistDao.insertPlaylistTrack(
+                    PlaylistTrackCrossRef(
+                        playlistId = playlistId,
+                        trackId = tid,
+                        sortOrder = nextOrder++,
+                    ),
+                )
+            }
+        }
+    }
+
     private fun FavoriteArtistEntity.toDomainItem(): FavoriteArtistItem = FavoriteArtistItem(
         artistKey = artistKey,
         name = name,

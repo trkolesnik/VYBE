@@ -16,12 +16,14 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.example.MainActivity
+import com.example.util.DeviceProfile
 import com.example.R
 import com.example.VybeApplication
 import com.example.data.online.VybeNetworkClient
@@ -71,19 +73,41 @@ class VybePlaybackService : MediaSessionService() {
         val baseDataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
         val dataSourceFactory = ResolvingDataSource.Factory(baseDataSourceFactory) { dataSpec ->
             val host = dataSpec.uri.host?.lowercase().orEmpty()
-            if (host.contains("hitmos.fm")) {
-                dataSpec.withAdditionalHeaders(
-                    mapOf(
-                        "Referer" to "https://hitmos.fm/",
-                        "Origin" to "https://hitmos.fm",
-                    ),
-                )
-            } else {
-                dataSpec
+            when {
+                host.contains("lmusic.kz") || host.contains("rs-cont.ru") -> {
+                    dataSpec.withAdditionalHeaders(
+                        mapOf(
+                            "Referer" to "https://lmusic.kz/",
+                            "Origin" to "https://lmusic.kz",
+                        ),
+                    )
+                }
+                host.contains("hitmos.fm") -> {
+                    dataSpec.withAdditionalHeaders(
+                        mapOf(
+                            "Referer" to "https://hitmos.fm/",
+                            "Origin" to "https://hitmos.fm",
+                        ),
+                    )
+                }
+                else -> dataSpec
             }
         }
 
+        val isLowRam = DeviceProfile.isLowRam(this)
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                if (isLowRam) 8_000 else 15_000,
+                if (isLowRam) 20_000 else 45_000,
+                1_500,
+                3_000,
+            )
+            .setTargetBufferBytes(if (isLowRam) 6 * 1024 * 1024 else 16 * 1024 * 1024)
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+
         val player = ExoPlayer.Builder(this)
+            .setLoadControl(loadControl)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
@@ -105,8 +129,9 @@ class VybePlaybackService : MediaSessionService() {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val trackId = mediaItem?.mediaId?.toLongOrNull()
-                if (trackId != null) {
-                    val extras = mediaItem.mediaMetadata.extras
+                val extras = mediaItem?.mediaMetadata?.extras
+                val isLive = extras?.getBoolean(EXTRA_IS_LIVE, false) == true
+                if (trackId != null && !isLive) {
                     val isOnline = extras?.getBoolean(EXTRA_IS_ONLINE, false) == true
                     val sourceId = extras?.getString(EXTRA_SOURCE_ID)
                     serviceScope.launch {
@@ -119,7 +144,9 @@ class VybePlaybackService : MediaSessionService() {
                         app.musicRepository.recordTrackPlayed(trackId, fallbackTrack = fallbackTrack)
                     }
                 }
-                persistCurrentSnapshot(player)
+                if (!isLive) {
+                    persistCurrentSnapshot(player)
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -221,6 +248,8 @@ class VybePlaybackService : MediaSessionService() {
         serviceScope.launch {
             val settings = app.preferences.settingsFlow.first()
             val lastItem = player.currentMediaItem
+            val isLiveEnded = lastItem?.mediaMetadata?.extras?.getBoolean(EXTRA_IS_LIVE, false) == true
+            if (isLiveEnded) return@launch
             val isOnlineEnded = lastItem?.mediaMetadata?.extras?.getBoolean(EXTRA_IS_ONLINE, false) == true ||
                 lastItem?.localConfiguration?.uri?.scheme?.startsWith("http") == true
             val currentId = lastItem?.mediaId?.toLongOrNull()
@@ -319,6 +348,7 @@ const val EXTRA_DOWNLOAD_URL = "vybe_download_url"
 const val EXTRA_FORMAT = "vybe_format"
 const val EXTRA_DURATION_MS = "vybe_duration_ms"
 const val EXTRA_LOCAL_OFFLINE_URI = "vybe_local_offline_uri"
+const val EXTRA_IS_LIVE = "vybe_is_live"
 
 fun Track.toMediaItem(): MediaItem {
     val resolvedArtworkUri = customArtPath
@@ -343,6 +373,7 @@ fun Track.toMediaItem(): MediaItem {
         putString(EXTRA_FORMAT, format)
         putLong(EXTRA_DURATION_MS, durationMs)
         putString(EXTRA_LOCAL_OFFLINE_URI, localOfflineUri)
+        putBoolean(EXTRA_IS_LIVE, isLive)
     }
 
     val metadata = MediaMetadata.Builder()
@@ -413,5 +444,6 @@ fun MediaItem.toVybeTrackOrNull(): Track? {
         playbackAvailability = availability,
         onlineArtUrl = onlineArt,
         localOfflineUri = localOfflineUri,
+        isLive = extras?.getBoolean(EXTRA_IS_LIVE, false) == true,
     )
 }

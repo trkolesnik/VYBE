@@ -85,7 +85,7 @@ fun OnlineDiagnosticsSheet(
                         style = MaterialTheme.typography.titleLarge,
                     )
                     Text(
-                        text = "Записей: ${entries.size} • HTTP, сущности, превью, ExoPlayer",
+                        text = "Записей: ${entries.size} • HTTP, каталог, аудиопотоки",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

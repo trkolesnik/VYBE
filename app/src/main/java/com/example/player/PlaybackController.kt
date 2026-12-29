@@ -77,7 +77,7 @@ class PlaybackController(
     private val _progressState = MutableStateFlow(PlaybackProgressState())
     val progressState: StateFlow<PlaybackProgressState> = _progressState.asStateFlow()
 
-    private val pollIntervalMs: Long = if (DeviceProfile.isLowRam(context)) 400L else 300L
+    private val pollIntervalMs: Long = if (DeviceProfile.isLowRam(context)) 650L else 400L
 
     private val trackLookup = ConcurrentHashMap<Long, Track>()
     private val onlineTrackLookup = ConcurrentHashMap<String, Track>()
@@ -193,8 +193,10 @@ class PlaybackController(
             override fun onPlayerError(error: PlaybackException) {
                 val cur = _uiState.value.currentTrack
                 val detail = error.cause?.localizedMessage ?: error.message ?: error.errorCodeName
-                val msg = if (cur?.isOnline == true) {
-                    "Ошибка воспроизведения (${cur.sourceName}): $detail"
+                val msg = if (cur?.isLive == true) {
+                    "Радиостанция «${cur.title}» временно недоступна"
+                } else if (cur?.isOnline == true) {
+                    "Не удалось воспроизвести трек «${cur.title}»: $detail"
                 } else {
                     "Не удалось воспроизвести файл: возможно, он перемещён или удалён"
                 }
@@ -337,10 +339,10 @@ class PlaybackController(
                 .takeIf { it >= 0 }
         } ?: startIndex.coerceIn(0, playableTracks.lastIndex)
 
-        playableTracks.filter { it.isOnline }.forEach { registerOnlineTrack(it) }
-        onlineRepository?.registerTracks(playableTracks)
+        playableTracks.filter { it.isOnline && !it.isLive }.forEach { registerOnlineTrack(it) }
+        onlineRepository?.registerTracks(playableTracks.filter { !it.isLive })
         scope.launch {
-            repository.saveTrackSnapshots(playableTracks)
+            repository.saveTrackSnapshots(playableTracks.filter { !it.isLive })
         }
 
         val request = PendingQueueRequest(
@@ -369,6 +371,7 @@ class PlaybackController(
                 positionMs = 0L,
                 durationMs = targetTrack.durationMs,
                 shuffleEnabled = shuffle,
+                isLive = targetTrack.isLive,
                 errorMessage = if (blockedOfflineCount > 0) {
                     "Офлайн-режим: пропущено нескачанных онлайн-треков ($blockedOfflineCount)"
                 } else {
@@ -530,6 +533,7 @@ class PlaybackController(
     }
 
     fun seekTo(positionMs: Long) {
+        if (_uiState.value.isLive) return
         val mc = controller ?: return
         val clamped = positionMs.coerceIn(0L, mc.duration.coerceAtLeast(0L))
         mc.seekTo(clamped)
@@ -634,6 +638,10 @@ class PlaybackController(
         positionPollJob = scope.launch {
             while (isActive) {
                 val mc = controller ?: break
+                if (_uiState.value.isLive) {
+                    delay(1200L)
+                    continue
+                }
                 val pos = mc.currentPosition.coerceAtLeast(0L)
                 val dur = mc.duration.coerceAtLeast(_uiState.value.currentTrack?.durationMs ?: 0L)
                 val prev = _progressState.value
@@ -677,13 +685,14 @@ class PlaybackController(
             Player.REPEAT_MODE_ONE -> RepeatModeOption.ONE
             else -> RepeatModeOption.OFF
         }
-        val duration = mc.duration.takeIf { it > 0L } ?: (currentTrack?.durationMs ?: 0L)
+        val isLiveNow = currentTrack?.isLive == true
+        val duration = if (isLiveNow) 0L else (mc.duration.takeIf { it > 0L } ?: (currentTrack?.durationMs ?: 0L))
 
         val resolvedContext = currentContextTitle.ifBlank {
-            currentTrack?.album ?: "Очередь воспроизведения"
+            if (isLiveNow) "Радио" else (currentTrack?.album ?: "Очередь воспроизведения")
         }
 
-        val pos = mc.currentPosition.coerceAtLeast(0L)
+        val pos = if (isLiveNow) 0L else mc.currentPosition.coerceAtLeast(0L)
         _progressState.update { prev ->
             if (prev.positionMs == pos && prev.durationMs == duration) prev
             else prev.copy(positionMs = pos, durationMs = duration)
@@ -705,6 +714,7 @@ class PlaybackController(
                 state.repeatMode == repeatOption &&
                 state.volume == volNow &&
                 state.playbackSpeed == speedNow &&
+                state.isLive == isLiveNow &&
                 state.queue == queue
             ) {
                 state
@@ -721,6 +731,7 @@ class PlaybackController(
                     isConnected = true,
                     volume = volNow,
                     playbackSpeed = speedNow,
+                    isLive = isLiveNow,
                 )
             }
         }

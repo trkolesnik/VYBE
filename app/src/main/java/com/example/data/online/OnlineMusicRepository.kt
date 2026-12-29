@@ -42,10 +42,7 @@ class OnlineMusicRepository(
     private val trackStatDao: TrackStatDao,
     private val providers: List<MusicSourceProvider> = listOf(
         HitmosMusicProvider(),
-        SoundCloudMusicProvider(),
-        AudiusMusicProvider(),
-        JamendoMusicProvider(),
-        InternetArchiveMusicProvider(),
+        LmusicKzMusicProvider(),
     ),
     private val streamVerifier: StreamVerificationService = OkHttpStreamVerifier(),
     private val networkChecker: () -> Boolean = { VybeNetworkClient.isNetworkAvailable(context) },
@@ -225,12 +222,10 @@ class OnlineMusicRepository(
     }
 
     /**
-     * Unified Multi-Source Full Track Search Engine (Priority #1 Hitmos.fm):
-     * 1. Queries full-track catalogs concurrently (Hitmos.fm, SoundCloud, Audius, Jamendo, Internet Archive)
+     * Unified online search engine (primary catalog + LMusic):
+     * 1. Queries active catalogs concurrently
      * 2. Separates Track, Artist, Album, and Playlist entities
-     * 3. Never uses Deezer, iTunes Preview, Free Music Archive, or <45s previews
-     * 4. Verifies actual audio stream availability & full track length
-     * 5. Preserves structured cancellation and logs complete sanitized diagnostics
+     * 3. Verifies actual audio stream availability
      */
     suspend fun searchCatalog(query: String): OnlineSearchResult {
         val trimmed = query.trim()
@@ -485,7 +480,6 @@ class OnlineMusicRepository(
             val directMatched = directRaw.filter { StrictFullTrackFilter.isTrackByArtist(it, artist.name) }
             val candidatePool = when {
                 directMatched.isNotEmpty() -> directMatched
-                directRaw.isNotEmpty() && artist.id.startsWith("hitmos_path:") -> directRaw
                 else -> {
                     coroutineScope {
                         orderedProviders()
@@ -549,7 +543,7 @@ class OnlineMusicRepository(
             if (primary != null && primary.tracks.isNotEmpty()) {
                 primary
             } else {
-                // Try Hitmos and other active providers cleanly with strict artist filter
+                // Fallback to active providers with strict artist filter
                 val fallbackTracks = coroutineScope {
                     orderedProviders()
                         .map { p ->
@@ -582,7 +576,7 @@ class OnlineMusicRepository(
                 StrictFullTrackFilter.deduplicateAndRank(
                     bundle.tracks.filter {
                         StrictFullTrackFilter.isFullTrackCandidate(it) &&
-                            (StrictFullTrackFilter.isTrackByArtist(it, artist.name) || artist.id.startsWith("hitmos_path:"))
+                            StrictFullTrackFilter.isTrackByArtist(it, artist.name)
                     },
                     artist.name,
                 ).take(35),

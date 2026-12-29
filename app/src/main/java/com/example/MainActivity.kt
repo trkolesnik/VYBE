@@ -54,8 +54,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -67,6 +69,7 @@ import com.example.data.repository.CustomArtworkManager
 import com.example.domain.model.Track
 import com.example.service.VybePlaybackService
 import com.example.ui.VybeViewModel
+import com.example.ui.account.AccountDialog
 import com.example.ui.artist.ArtistProfileScreen
 import com.example.ui.components.AddToPlaylistDialog
 import com.example.ui.components.CreateOrRenamePlaylistDialog
@@ -197,6 +200,13 @@ private fun VybeAppRoot(
     var trackForDetailsDialog by remember { mutableStateOf<Track?>(null) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
+    var showAccountDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val accountState by viewModel.accountState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        viewModel.attemptSilentSignIn(context)
+    }
 
     val permissionsToRequest = remember {
         buildList {
@@ -306,6 +316,19 @@ private fun VybeAppRoot(
         )
     }
 
+    if (showAccountDialog) {
+        AccountDialog(
+            state = accountState,
+            onSignInClick = { viewModel.signInWithGoogle(context) },
+            onSyncNowClick = { viewModel.syncCloudNow() },
+            onSignOutClick = {
+                viewModel.signOut(context)
+                showAccountDialog = false
+            },
+            onDismiss = { showAccountDialog = false },
+        )
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -334,8 +357,10 @@ private fun VybeAppRoot(
                                     label = {
                                         Text(
                                             text = tab.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Clip,
                                         )
                                     },
                                     modifier = Modifier.testTag("nav_${tab.routeKey.lowercase()}"),
@@ -401,6 +426,7 @@ private fun VybeAppRoot(
                                         selectedLibraryCategory = LibraryCategory.FAVORITES
                                         navigateTopTab(LibraryRoute)
                                     },
+                                    onOpenAccount = { showAccountDialog = true },
                                 )
                             }
 
@@ -699,7 +725,7 @@ private fun FullPlayerHost(
         onShowTrackDetails = onShowTrackDetails,
         onOpenArtist = { artistName ->
             val current = playbackState.currentTrack
-            val srcId = if (current?.isOnline == true) current.sourceId.ifBlank { "hitmos" } else "local"
+            val srcId = if (current?.isOnline == true) current.sourceId.ifBlank { "online" } else "local"
             val primaryName = com.example.data.repository.TrackPersistenceMapper.primaryArtistName(artistName)
             onOpenArtist(primaryName, srcId, current?.onlineArtUrl ?: current?.albumArtUri)
         },
@@ -739,6 +765,7 @@ private fun HomeRouteHost(
     onCreatePlaylistClick: () -> Unit,
     onOpenAllSongs: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenAccount: () -> Unit,
 ) {
     val hasPermission by viewModel.hasAudioPermission.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
@@ -756,6 +783,7 @@ private fun HomeRouteHost(
     val activePlayback by remember(viewModel) {
         viewModel.playbackState.map { it.currentTrack to it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null to false)
+    val accountState by viewModel.accountState.collectAsStateWithLifecycle()
 
     HomeScreen(
         hasPermission = hasPermission,
@@ -813,6 +841,10 @@ private fun HomeRouteHost(
         onOpenAllSongs = onOpenAllSongs,
         onOpenFavorites = onOpenFavorites,
         onOpenOnlineTab = onOpenOnlineTab,
+        radioStations = viewModel.allRadioStations,
+        onPlayRadioStation = { station -> viewModel.playRadioStation(station) },
+        accountState = accountState,
+        onOpenAccount = onOpenAccount,
     )
 }
 
@@ -893,9 +925,16 @@ private fun OnlineRouteHost(
     val onlineDrillError by viewModel.onlineDrillError.collectAsStateWithLifecycle()
     val downloads by viewModel.downloads.collectAsStateWithLifecycle()
     val activeDownloadCount by viewModel.activeDownloadCount.collectAsStateWithLifecycle()
+    val radioStations by viewModel.radioStations.collectAsStateWithLifecycle()
+    val selectedRadioCategory by viewModel.selectedRadioCategory.collectAsStateWithLifecycle()
     val activeTrackState by remember(viewModel) {
         viewModel.playbackState.map { it.currentTrack?.id to it.isPlaying }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null to false)
+    val activeRadioId by remember(viewModel) {
+        viewModel.playbackState.map { st ->
+            if (st.currentTrack?.isLive == true) st.currentTrack.sourceTrackId else null
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = null)
 
     OnlineScreen(
         query = onlineCatalogQuery,
@@ -914,6 +953,11 @@ private fun OnlineRouteHost(
         activeDownloadCount = activeDownloadCount,
         currentTrackId = activeTrackState.first,
         isPlaying = activeTrackState.second,
+        radioStations = radioStations,
+        selectedRadioCategory = selectedRadioCategory,
+        activeRadioStationId = activeRadioId,
+        onSelectRadioCategory = { viewModel.selectRadioCategory(it) },
+        onPlayRadioStation = { station -> viewModel.playRadioStation(station, selectedRadioCategory) },
         onQueryChange = { viewModel.updateOnlineCatalogQuery(it) },
         onSelectFilter = { viewModel.setOnlineCatalogFilter(it) },
         onRefreshTrending = { viewModel.refreshOnlineTrending() },
@@ -1064,6 +1108,8 @@ private fun SettingsRouteHost(
     val sleepTimerRemainingMs by remember(viewModel) {
         viewModel.progressState.map { it.sleepTimerRemainingMs }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = null)
+    val accountState by viewModel.accountState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
 
     SettingsScreen(
         settings = settings,
@@ -1093,6 +1139,10 @@ private fun SettingsRouteHost(
         onOpenDiagnostics = onOpenDiagnostics,
         onSetPlaybackSpeed = { viewModel.setPlaybackSpeed(it) },
         onSetPreservePitch = { viewModel.setPreservePitch(it) },
+        accountState = accountState,
+        onAccountSignInClick = { viewModel.signInWithGoogle(context) },
+        onAccountSyncClick = { viewModel.syncCloudNow() },
+        onAccountSignOutClick = { viewModel.signOut(context) },
         progressFlow = viewModel.progressState,
     )
 }

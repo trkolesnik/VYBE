@@ -12,6 +12,16 @@ val GraphiteSurfaceHighest = Color(0xFF2B313C)
 val GraphiteDivider = Color(0xFF252A33)
 val GraphiteOutline = Color(0xFF343B47)
 
+// True-black AMOLED surface hierarchy
+val AmoledBg = Color(0xFF000000)
+val AmoledSurface = Color(0xFF080808)
+val AmoledSurfaceLow = Color(0xFF050505)
+val AmoledSurfaceContainer = Color(0xFF121212)
+val AmoledSurfaceHigh = Color(0xFF1A1A1A)
+val AmoledSurfaceHighest = Color(0xFF242424)
+val AmoledDivider = Color(0xFF1C1C1C)
+val AmoledOutline = Color(0xFF2C2C2C)
+
 val TextPrimaryDark = Color(0xFFF4F6F9)
 val TextSecondaryDark = Color(0xFF939BA8)
 val TextTertiaryDark = Color(0xFF67707D)

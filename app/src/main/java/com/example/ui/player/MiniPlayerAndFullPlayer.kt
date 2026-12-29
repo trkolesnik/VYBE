@@ -165,6 +165,8 @@ fun MiniPlayerBar(
             MiniPlayerProgressLine(
                 progressFlow = progressFlow,
                 fallbackDurationMs = playbackState.durationMs,
+                isLive = track.isLive,
+                isPlaying = playbackState.isPlaying,
             )
             Row(
                 modifier = Modifier
@@ -195,15 +197,14 @@ fun MiniPlayerBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    val miniSubtitle = if (track.isOnline && track.sourceName.isNotBlank()) {
-                        "${track.artist} • ${track.sourceName}"
-                    } else {
-                        track.artist
+                    val miniSubtitle = when {
+                        track.isLive -> "В эфире • ${track.album.ifBlank { "Радио" }}"
+                        else -> track.artist
                     }
                     Text(
                         text = miniSubtitle,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (track.isLive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -264,7 +265,30 @@ fun MiniPlayerBar(
 private fun MiniPlayerProgressLine(
     progressFlow: StateFlow<PlaybackProgressState>,
     fallbackDurationMs: Long,
+    isLive: Boolean = false,
+    isPlaying: Boolean = false,
 ) {
+    if (isLive) {
+        if (isPlaying) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
+            )
+        } else {
+            LinearProgressIndicator(
+                progress = { 1f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
+                trackColor = MaterialTheme.colorScheme.outlineVariant,
+            )
+        }
+        return
+    }
     val progressState by progressFlow.collectAsStateWithLifecycle()
     val duration = progressState.durationMs.takeIf { it > 0L } ?: fallbackDurationMs
     val progress = if (duration > 0L) {
@@ -466,10 +490,8 @@ fun FullPlayerScreen(
                             Spacer(modifier = Modifier.height(2.dp))
                             FormatPill(
                                 text = when {
-                                    track.isOnline && track.sourceName.contains("Hitmos", ignoreCase = true) ->
-                                        "${track.format} • Hitmos.fm"
-                                    track.isOnline && track.isDownloadable -> "CC • ${track.format}"
-                                    track.isOnline -> "${track.format} • ${track.sourceName}"
+                                    track.isLive -> "В ЭФИРЕ • ${track.format.ifBlank { "AAC" }}"
+                                    track.isOnline -> track.format.ifBlank { "MP3" }
                                     else -> track.format
                                 },
                             )
@@ -805,12 +827,53 @@ fun FullPlayerScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Seekbar + Timestamps (isolated leaf collector so controls & artwork never recompose on progress ticks)
-                FullPlayerSeekSection(
-                    progressFlow = progressFlow,
-                    fallbackDurationMs = durationMs,
-                    onSeekTo = onSeekTo,
-                )
+                // Seekbar + Timestamps (or Live Radio badge when streaming radio)
+                if (track?.isLive == true) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary),
+                                )
+                                Text(
+                                    text = if (playbackState.isPlaying) "ПРЯМОЙ ЭФИР" else "ЭФИР НА ПАУЗЕ",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                                if (!track.licenseInfo.isNullOrBlank()) {
+                                    Text(
+                                        text = "• ${track.licenseInfo}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    FullPlayerSeekSection(
+                        progressFlow = progressFlow,
+                        fallbackDurationMs = durationMs,
+                        onSeekTo = onSeekTo,
+                    )
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 
